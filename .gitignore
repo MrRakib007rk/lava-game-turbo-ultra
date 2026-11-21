@@ -1,0 +1,46 @@
+# Android / Gradle
+*.iml
+.gradle/
+.gradle-home/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Android Studio / IntelliJ
+*.iws
+*.ipr
+out/
+
+# Gradle wrapper
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# APK files (don't commit binary APKs)
+*.apk
+
+# Scene / extracted APK content (binary artifacts)
+_scene/extracted/
+_scene/*.apk
+
+# Windows inspect binary
+_inspect_win/*.exe
+
+# Build artifacts
+build/
+
+# Keystore (sensitive - never commit)
+*.keystore
+*.jks
