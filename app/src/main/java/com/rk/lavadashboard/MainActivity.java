@@ -880,6 +880,9 @@ public class MainActivity extends Activity {
         });
 
         setupRedMagicListeners();
+        isCarouselModeActive = getSharedPreferences("lava_ui_prefs", MODE_PRIVATE).getBoolean("key_carousel_mode", false);
+        redMagicBottomBar.setViewMode(isCarouselModeActive);
+        setGameSpaceMode(isLobbyModeActive);
         setContentView(mainContainer);
 
         refreshRedMagicGames();
@@ -1319,6 +1322,8 @@ public class MainActivity extends Activity {
 
     private void toggleGameSpaceViewMode() {
         isCarouselModeActive = !isCarouselModeActive;
+        getSharedPreferences("lava_ui_prefs", MODE_PRIVATE).edit().putBoolean("key_carousel_mode", isCarouselModeActive).apply();
+        redMagicBottomBar.setViewMode(isCarouselModeActive);
         if (isLobbyModeActive) {
             redMagicCarouselView.setVisibility(isCarouselModeActive ? View.VISIBLE : View.GONE);
             redMagicReactorView.setVisibility(isCarouselModeActive ? View.GONE : View.VISIBLE);

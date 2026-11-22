@@ -82,6 +82,19 @@ public class ThemeManager {
         }
     }
 
+    public static int getRgbSpectrumColor(float hue) {
+        float h = ((hue % 360f) + 360f) % 360f;
+        return Color.HSVToColor(new float[]{h, 0.85f, 1.0f});
+    }
+
+    public static int getDynamicThemeAccent(Context context, float hueCycle) {
+        int theme = getActiveTheme(context);
+        if (theme == THEME_CYBER_RGB) {
+            return getRgbSpectrumColor(hueCycle);
+        }
+        return getAccentColor(context);
+    }
+
     public static int getAccentSecondary(Context context) {
         int theme = getActiveTheme(context);
         switch (theme) {

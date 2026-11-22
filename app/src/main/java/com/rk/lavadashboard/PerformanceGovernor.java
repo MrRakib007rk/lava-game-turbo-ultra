@@ -28,6 +28,7 @@ public class PerformanceGovernor {
     private static final String KEY_DOWNSCALE = "render_downscale_active";
     private static final String KEY_DOWNSCALE_VALUE = "render_downscale_value";
     private static final String KEY_FPSGO = "fpsgo_lock_active";
+    private static final String KEY_HYPER_ENGINE = "hyper_engine_boost_active";
 
     // Render downscale levels: 100% (off), 90%, 85%, 75%
     public static final float DOWNSCALE_OFF   = 1.0f;
@@ -41,6 +42,7 @@ public class PerformanceGovernor {
     public static boolean isDownscaleActive = false;
     public static float downscaleValue = DOWNSCALE_ULTRA;
     public static boolean isFpsgoLocked = true; // Default ON — FPSGO governor lock is beneficial in all Turbo sessions
+    public static boolean isHyperEngineActive = true;
 
     private static Context appContext;
 
@@ -53,6 +55,7 @@ public class PerformanceGovernor {
         isDownscaleActive = prefs.getBoolean(KEY_DOWNSCALE, false);
         downscaleValue = prefs.getFloat(KEY_DOWNSCALE_VALUE, DOWNSCALE_ULTRA);
         isFpsgoLocked = prefs.getBoolean(KEY_FPSGO, true);
+        isHyperEngineActive = prefs.getBoolean(KEY_HYPER_ENGINE, true);
     }
 
     public static void setMode(Context context, int mode) {
@@ -212,6 +215,19 @@ public class PerformanceGovernor {
         }
     }
 
+    public static void setHyperEngineBoostActive(Context context, boolean active) {
+        isHyperEngineActive = active;
+        if (context != null) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_HYPER_ENGINE, isHyperEngineActive).apply();
+        }
+        if (active) {
+            writeCmd("settings put global switch_game_accelerate 1; settings put global is_trubo_game 1; settings put system setting.duraspeed.enabled 1");
+        } else {
+            writeCmd("settings put global is_trubo_game 0");
+        }
+    }
+
     public static void toggleTouchBoost(Context context) {
         isTouchBoostActive = !isTouchBoostActive;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -220,7 +236,7 @@ public class PerformanceGovernor {
         if (isTouchBoostActive) {
             writeCmd("settings put secure long_press_timeout 250; settings put system pointer_speed 7");
             vibrate(context, 70);
-            Toast.makeText(context, " TOUCH BOOSTER: 250ms Instant Response ON", Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "TOUCH BOOSTER: 250ms Instant Response ON", Toast.LENGTH_SHORT).show();
         } else {
             writeCmd("settings put secure long_press_timeout 400; settings put system pointer_speed 0");
             vibrate(context, 40);
@@ -427,6 +443,11 @@ public class PerformanceGovernor {
         if (isFpsgoLocked && packageName != null && !packageName.isEmpty()
                 && !isDownscaleActive /* custom mode already set by Feature 1 */) {
             applyFpsgoPerformanceMode(packageName);
+        }
+
+        // --- Feature 3: MediaTek HyperEngine & DuraSpeed Boost ---
+        if (isHyperEngineActive) {
+            setHyperEngineBoostActive(context, true);
         }
 
         // Ensure HUD starts docked to the edge tab so it never obscures game controls

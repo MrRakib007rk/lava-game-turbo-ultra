@@ -61,6 +61,8 @@ class GameProfileActivity : ComponentActivity() {
             var fpsgoLock by remember { mutableStateOf(initialProfile.fpsgoLock) }
             var dndShield by remember { mutableStateOf(initialProfile.dndShield) }
             var audioPreset by remember { mutableStateOf(initialProfile.audioPreset) }
+            var hapticTransducer by remember { mutableStateOf(initialProfile.hapticTransducer) }
+            var hyperEngineBoost by remember { mutableStateOf(initialProfile.hyperEngineBoost) }
 
             Surface(
                 modifier = Modifier.fillMaxSize(),
@@ -289,6 +291,17 @@ class GameProfileActivity : ComponentActivity() {
                                 textPrimary = textPrimary,
                                 textSecondary = textSecondary
                             ) { touchBoost = it }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            ToggleRow(
+                                label = "MediaTek HyperEngine Acceleration",
+                                sublabel = "Allocates maximum memory and bandwidth to foreground game",
+                                checked = hyperEngineBoost,
+                                accentColor = Color(0xFFFF1744),
+                                textPrimary = textPrimary,
+                                textSecondary = textSecondary
+                            ) { hyperEngineBoost = it }
                         }
 
                         // Section 3: Audio & In-Game Focus
@@ -338,6 +351,24 @@ class GameProfileActivity : ComponentActivity() {
                                 textSecondary = textSecondary
                             ) { dndShield = it }
                         }
+
+                        // Section 4: Tactile & Haptic Engine
+                        CardSection(
+                            title = "TACTILE & HAPTIC ENGINE",
+                            cardBg = cardBg,
+                            accentColor = accentColor,
+                            textPrimary = textPrimary,
+                            textSecondary = textSecondary
+                        ) {
+                            ToggleRow(
+                                label = "In-Game 3D Audio-Haptics",
+                                sublabel = "Translates low-frequency bass & gunfire audio into physical vibration pulses",
+                                checked = hapticTransducer,
+                                accentColor = Color(0xFFFF1744),
+                                textPrimary = textPrimary,
+                                textSecondary = textSecondary
+                            ) { hapticTransducer = it }
+                        }
                     }
 
                     // Bottom Action Bar
@@ -366,7 +397,9 @@ class GameProfileActivity : ComponentActivity() {
                                         touchBoost = touchBoost,
                                         fpsgoLock = fpsgoLock,
                                         dndShield = dndShield,
-                                        audioPreset = audioPreset
+                                        audioPreset = audioPreset,
+                                        hapticTransducer = hapticTransducer,
+                                        hyperEngineBoost = hyperEngineBoost
                                     )
                                     GameProfileManager.saveProfile(this@GameProfileActivity, updated)
                                     Toast.makeText(this@GameProfileActivity, "Profile Saved for $title", Toast.LENGTH_SHORT).show()
@@ -390,7 +423,7 @@ class GameProfileActivity : ComponentActivity() {
                                 .height(46.dp)
                                 .background(Color(0xFF8B0000), RoundedCornerShape(12.dp))
                                 .border(1.2.dp, Color(0xFFFF3D00), RoundedCornerShape(12.dp))
-                                .clickable {
+                            .clickable {
                                     HapticEngine.getInstance(this@GameProfileActivity).heavyClick()
                                     val updated = GameProfile(
                                         packageName = pkgName,
@@ -402,7 +435,9 @@ class GameProfileActivity : ComponentActivity() {
                                         touchBoost = touchBoost,
                                         fpsgoLock = fpsgoLock,
                                         dndShield = dndShield,
-                                        audioPreset = audioPreset
+                                        audioPreset = audioPreset,
+                                        hapticTransducer = hapticTransducer,
+                                        hyperEngineBoost = hyperEngineBoost
                                     )
                                     GameProfileManager.saveProfile(this@GameProfileActivity, updated)
                                     GameProfileManager.applyProfile(this@GameProfileActivity, updated)
@@ -411,8 +446,9 @@ class GameProfileActivity : ComponentActivity() {
                                         pkgName,
                                         title,
                                         gameIcon
-                                    )
-                                    finish()
+                                    ) {
+                                        finish()
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {

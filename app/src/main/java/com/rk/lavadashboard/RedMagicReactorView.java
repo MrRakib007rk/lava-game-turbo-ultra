@@ -26,6 +26,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import com.rk.lavadashboard.haptics.HapticEngine;
+import com.rk.lavadashboard.ui.ThemeManager;
 
 /**
  * Mode B: RedMagic Central Reactor Dial HUD View (Image 2).
@@ -116,12 +117,15 @@ public class RedMagicReactorView extends FrameLayout {
         btnLaunch.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         btnLaunch.setLetterSpacing(0.04f);
 
+        int accent = ThemeManager.getAccentColor(context);
+        int secondary = ThemeManager.getAccentSecondary(context);
+
         GradientDrawable launchBg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFFFF1744, 0xFFB71C1C}
+                new int[]{accent, secondary}
         );
         launchBg.setCornerRadius(dp(10));
-        launchBg.setStroke(dp(1.5f), 0xFFFF1744);
+        launchBg.setStroke(dp(1.5f), accent);
         btnLaunch.setBackground(launchBg);
 
         btnLaunch.setOnClickListener(v -> {
@@ -142,9 +146,9 @@ public class RedMagicReactorView extends FrameLayout {
         btnQuickSettings.setPadding(dp(10), dp(6), dp(10), dp(6));
 
         GradientDrawable qsBg = new GradientDrawable();
-        qsBg.setColor(0xFF1E0A0E); // Deep Crimson Carbon
+        qsBg.setColor(ThemeManager.getCardBackgroundColor(context));
         qsBg.setCornerRadius(dp(10));
-        qsBg.setStroke(dp(1.2f), 0x99FF1744); // Crimson Neon Stroke
+        qsBg.setStroke(dp(1.2f), (accent & 0x00FFFFFF) | 0x99000000);
         btnQuickSettings.setBackground(qsBg);
 
         // Small Setting Gear Logo
@@ -212,13 +216,17 @@ public class RedMagicReactorView extends FrameLayout {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(8), dp(6), dp(8), dp(6));
 
+            int accent = ThemeManager.getAccentColor(getContext());
+            int secondary = ThemeManager.getAccentSecondary(getContext());
+            int cardBg = ThemeManager.getCardBackgroundColor(getContext());
+
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(10));
             if (isSelected) {
-                bg.setColor(0xEE220B10); // Deep Crimson Carbon matching reactor
-                bg.setStroke(dp(1.6f), 0xFFFF1744); // Neon Crimson glow
+                bg.setColor((accent & 0x00FFFFFF) | 0x33000000);
+                bg.setStroke(dp(1.6f), accent);
             } else {
-                bg.setColor(0x99120508); // Dark Stealth Carbon
+                bg.setColor(cardBg);
                 bg.setStroke(dp(1), 0x33263238);
             }
             item.setBackground(bg);
@@ -362,6 +370,10 @@ public class RedMagicReactorView extends FrameLayout {
             float maxR = Math.min(cx, cy) - 10f;
             if (maxR <= 0) return;
 
+            int accent = ThemeManager.getAccentColor(getContext());
+            int secondary = ThemeManager.getAccentSecondary(getContext());
+
+            techRailPaint.setColor((accent & 0x00FFFFFF) | 0x44000000);
             // 1. Horizontal Tech Rail Conduits extending left & right (Image 2)
             canvas.drawLine(0, cy, cx - maxR * 0.9f, cy, techRailPaint);
             canvas.drawLine(cx + maxR * 0.9f, cy, getWidth(), cy, techRailPaint);
@@ -376,7 +388,7 @@ public class RedMagicReactorView extends FrameLayout {
             canvas.save();
             canvas.rotate(rotationAngle, cx, cy);
             Paint notchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            notchPaint.setColor(0xFFFF1744);
+            notchPaint.setColor(accent);
             notchPaint.setStrokeWidth(3f);
             for (int deg = 0; deg < 360; deg += 30) {
                 float rad = (float) Math.toRadians(deg);
@@ -391,7 +403,7 @@ public class RedMagicReactorView extends FrameLayout {
             // 3. Middle Concentric Crimson Glow Ring
             RectF midRect = new RectF(cx - maxR * 0.82f, cy - maxR * 0.82f, cx + maxR * 0.82f, cy + maxR * 0.82f);
             crimsonGlowPaint.setStrokeWidth(5f);
-            crimsonGlowPaint.setColor(0xDDFF1744);
+            crimsonGlowPaint.setColor(accent);
             canvas.drawArc(midRect, 0, 360, false, crimsonGlowPaint);
 
             // 4. Inner Red Perforated Mesh Core
@@ -405,7 +417,7 @@ public class RedMagicReactorView extends FrameLayout {
 
             // Honeycomb / Mesh dot grid
             Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            dotPaint.setColor(0x33FF1744);
+            dotPaint.setColor((accent & 0x00FFFFFF) | 0x33000000);
             int step = 8;
             for (float x = cx - coreRadius + 6; x < cx + coreRadius - 6; x += step) {
                 for (float y = cy - coreRadius + 6; y < cy + coreRadius - 6; y += step) {
@@ -493,6 +505,7 @@ public class RedMagicReactorView extends FrameLayout {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            gearPaint.setColor(ThemeManager.getAccentColor(getContext()));
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
             float outerR = Math.min(cx, cy) - 2f;

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.rk.lavadashboard.PerformanceGovernor
 import com.rk.lavadashboard.audio.EsportsAudioEngine
+import com.rk.lavadashboard.audio.InGameHapticTransducer
 import com.rk.lavadashboard.display.GamingDpiManager
 
 data class GameProfile(
@@ -16,7 +17,9 @@ data class GameProfile(
     val touchBoost: Boolean = true,
     val fpsgoLock: Boolean = true,
     val dndShield: Boolean = true,
-    val audioPreset: Int = EsportsAudioEngine.PRESET_FOOTSTEPS
+    val audioPreset: Int = EsportsAudioEngine.PRESET_FOOTSTEPS,
+    val hapticTransducer: Boolean = true,
+    val hyperEngineBoost: Boolean = true
 )
 
 object GameProfileManager {
@@ -34,7 +37,9 @@ object GameProfileManager {
             touchBoost = prefs.getBoolean("touch_boost", true),
             fpsgoLock = prefs.getBoolean("fpsgo_lock", true),
             dndShield = prefs.getBoolean("dnd_shield", true),
-            audioPreset = prefs.getInt("audio_preset", EsportsAudioEngine.PRESET_FOOTSTEPS)
+            audioPreset = prefs.getInt("audio_preset", EsportsAudioEngine.PRESET_FOOTSTEPS),
+            hapticTransducer = prefs.getBoolean("haptic_transducer", true),
+            hyperEngineBoost = prefs.getBoolean("hyper_engine_boost", true)
         )
     }
 
@@ -49,6 +54,8 @@ object GameProfileManager {
             .putBoolean("fpsgo_lock", profile.fpsgoLock)
             .putBoolean("dnd_shield", profile.dndShield)
             .putInt("audio_preset", profile.audioPreset)
+            .putBoolean("haptic_transducer", profile.hapticTransducer)
+            .putBoolean("hyper_engine_boost", profile.hyperEngineBoost)
             .apply()
     }
 
@@ -80,5 +87,11 @@ object GameProfileManager {
         } else {
             audio.isAudioEnabled = false
         }
+
+        // 7. MediaTek HyperEngine Acceleration & DuraSpeed
+        PerformanceGovernor.setHyperEngineBoostActive(context, profile.hyperEngineBoost)
+
+        // 8. In-Game 3D Audio-Haptic Transducer
+        InGameHapticTransducer.getInstance(context).setActive(profile.hapticTransducer)
     }
 }

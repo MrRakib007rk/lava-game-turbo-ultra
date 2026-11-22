@@ -5,8 +5,6 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -15,23 +13,21 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.Vibrator;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 
 import com.rk.lavadashboard.PerformanceGovernor;
+import com.rk.lavadashboard.haptics.HapticEngine;
 
 /**
  * 120Hz High-Octane Cybernetic Reactor Overdrive Game Booster Launching Animation.
- * Displays accelerating reactor turbine, expanding plasma shockwaves, and real-time
- * CPU/GPU/Touch/120Hz telemetry locking sequence before transitioning into the game.
+ * Landscape-optimized (2400x1080) side-by-side HUD:
+ *  - Left: Rotating holographic reactor turbine, glowing game icon, counter-rotating cyber rings.
+ *  - Right: Real-time telemetry lock sequence (Dimensity 7300, Mali-G615 GPU, 120Hz, 250Hz touch, HyperEngine).
+ *  - Hardware-accelerated dual-tier tactile haptics.
  */
 public class GameTurboLaunchOverlay extends View {
 
@@ -44,25 +40,32 @@ public class GameTurboLaunchOverlay extends View {
     private Paint paintRing;
     private Paint paintText;
     private Paint paintSubtext;
+    private Paint paintTelemetry;
 
     private float progress = 0f; // 0.0 -> 1.0 over 1200ms
     private float spinAngle = 0f;
+    private int lastHapticStage = -1;
     private ValueAnimator masterAnimator;
 
     private final String[] boostStages = {
-            "INITIALIZING LAVA GAME TURBO ULTRA...",
-            "LOCKING CPU GOVERNOR: 2.50 GHz PERFORMANCE CORE",
-            "PRIORITIZING MALI-G615 GPU PIPELINE",
-            "ENGAGING 250Hz ESPORTS TOUCH SAMPLING",
-            "SYNCHRONIZING 120Hz ULTRA-SMOOTH REFRESH RATE",
-            ">> TURBO OVERDRIVE ACTIVE - LAUNCHING <<"
+            "[OK] INITIALIZING LAVA GAME TURBO ULTRA...",
+            "[OK] CPU CORE LOCK: 2.50 GHz OCTA-CORE TIER",
+            "[OK] MALI-G615 MC2 GPU PIPELINE PRIORITIZED",
+            "[OK] 250Hz ESPORTS TOUCH SAMPLING ENGAGED",
+            "[OK] 120Hz ULTRA-SMOOTH DISPLAY REFRESH SYNC",
+            "[OK] MEDIATEK HYPERENGINE & DURASPEED ACTIVE",
+            ">> TURBO OVERDRIVE ENGAGED - LAUNCHING <<"
     };
 
     public static void launchGameWithOverdrive(Activity activity, String packageName, String gameTitle, Drawable gameIcon) {
+        launchGameWithOverdrive(activity, packageName, gameTitle, gameIcon, null);
+    }
+
+    public static void launchGameWithOverdrive(Activity activity, String packageName, String gameTitle, Drawable gameIcon, Runnable onComplete) {
         if (activity == null || packageName == null) return;
 
         final ViewGroup decorView = (ViewGroup) activity.getWindow().getDecorView();
-        final GameTurboLaunchOverlay overlay = new GameTurboLaunchOverlay(activity, packageName, gameTitle, gameIcon);
+        final GameTurboLaunchOverlay overlay = new GameTurboLaunchOverlay(activity, packageName, gameTitle, gameIcon, onComplete);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
@@ -71,12 +74,19 @@ public class GameTurboLaunchOverlay extends View {
         overlay.startAnimationSequence(decorView);
     }
 
+    private final Runnable onCompleteCallback;
+
     public GameTurboLaunchOverlay(Activity activity, String packageName, String gameTitle, Drawable gameIcon) {
+        this(activity, packageName, gameTitle, gameIcon, null);
+    }
+
+    public GameTurboLaunchOverlay(Activity activity, String packageName, String gameTitle, Drawable gameIcon, Runnable onComplete) {
         super(activity);
         this.activity = activity;
         this.packageName = packageName;
         this.gameTitle = (gameTitle != null) ? gameTitle.toUpperCase() : "GAME";
         this.gameIcon = gameIcon;
+        this.onCompleteCallback = onComplete;
         init();
     }
 
@@ -93,43 +103,46 @@ public class GameTurboLaunchOverlay extends View {
 
         paintText = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintText.setColor(Color.WHITE);
-        paintText.setTypeface(Typeface.MONOSPACE);
-        paintText.setTextAlign(Paint.Align.CENTER);
+        paintText.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
 
         paintSubtext = new Paint(Paint.ANTI_ALIAS_FLAG);
         paintSubtext.setColor(0xFF00E5FF);
         paintSubtext.setTypeface(Typeface.MONOSPACE);
-        paintSubtext.setTextAlign(Paint.Align.CENTER);
+
+        paintTelemetry = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paintTelemetry.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
     }
 
     public void startAnimationSequence(final ViewGroup parent) {
-        // Haptic startup pulse
-        try {
-            Vibrator v = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-            if (v != null) v.vibrate(80);
-        } catch (Throwable ignored) {}
+        HapticEngine.getInstance(activity).click();
 
-        // Master 1200ms Overdrive Animator
         masterAnimator = ValueAnimator.ofFloat(0f, 1f);
-        masterAnimator.setDuration(1200);
+        masterAnimator.setDuration(1200); // 1.2 sec cinematic boost sequence
         masterAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
         masterAnimator.addUpdateListener(anim -> {
             progress = (float) anim.getAnimatedValue();
-            spinAngle += 18f + (progress * 24f); // accelerating spin
+            spinAngle += 16f + (progress * 28f);
+
+            int currentStage = Math.min((int) (progress * boostStages.length), boostStages.length - 1);
+            if (currentStage != lastHapticStage) {
+                lastHapticStage = currentStage;
+                HapticEngine.getInstance(activity).tick();
+            }
             invalidate();
         });
 
         masterAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                // Secondary clutch shockwave vibration
-                try {
-                    Vibrator v = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-                    if (v != null) v.vibrate(50);
-                } catch (Throwable ignored) {}
+                HapticEngine.getInstance(activity).heavyClick();
 
                 // Launch game intent
                 PerformanceGovernor.launchGameWithTurbo(activity, packageName);
+                if (onCompleteCallback != null) {
+                    try {
+                        onCompleteCallback.run();
+                    } catch (Throwable ignored) {}
+                }
 
                 // Smooth fade out & cleanup
                 animate().alpha(0f).setDuration(220).setListener(new AnimatorListenerAdapter() {
@@ -153,90 +166,163 @@ public class GameTurboLaunchOverlay extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        float cx = w / 2f;
-        float cy = h * 0.42f;
-        float maxR = Math.min(w, h) * 0.40f;
+        Context context = getContext();
+        int accent = ThemeManager.getAccentColor(context);
+        int secondary = ThemeManager.getAccentSecondary(context);
 
-        // 1. Deep Obsidian Stealth Backdrop
-        canvas.drawColor(0xFA06080D);
+        // 1. Deep Obsidian Stealth Glass Backdrop
+        canvas.drawColor(0xFA080A10);
 
-        // 2. Radial Speed/Plasma Vortex
-        float vortexR = maxR * (1.2f + progress * 0.8f);
+        boolean isLandscape = w > h;
+
+        if (isLandscape) {
+            drawLandscapeOverdrive(canvas, w, h, accent, secondary);
+        } else {
+            drawPortraitOverdrive(canvas, w, h, accent, secondary);
+        }
+    }
+
+    private void drawLandscapeOverdrive(Canvas canvas, int w, int h, int accent, int secondary) {
+        float cx = w * 0.28f;
+        float cy = h * 0.50f;
+        float maxR = h * 0.34f;
+
+        // --- LEFT COLUMN: Reactor Turbine & Holographic Game Icon ---
+
+        // Ambient Plasma Vortex
+        float vortexR = maxR * (1.1f + progress * 0.5f);
+        int glowCore = (accent & 0x00FFFFFF) | 0x55000000;
+        int glowMid = (secondary & 0x00FFFFFF) | 0x22000000;
         RadialGradient vortex = new RadialGradient(
                 cx, cy, vortexR,
-                new int[]{0x55FF3D00, 0x22FF6E40, 0x00000000},
-                new float[]{0f, 0.4f, 1f},
+                new int[]{glowCore, glowMid, 0x00000000},
+                new float[]{0f, 0.5f, 1f},
                 Shader.TileMode.CLAMP
         );
         paintGlow.setShader(vortex);
         canvas.drawCircle(cx, cy, vortexR, paintGlow);
 
-        // 3. Dual Accelerating Cybernetic Rings
-        // Outer Ring (Counter-clockwise)
-        paintRing.setColor(0xFFFF3D00);
-        paintRing.setStrokeWidth(dp(4));
-        RectF outerRect = new RectF(cx - maxR * 0.90f, cy - maxR * 0.90f, cx + maxR * 0.90f, cy + maxR * 0.90f);
+        // Outer Counter-Rotating Ring (Accent Color)
+        paintRing.setColor(accent);
+        paintRing.setStrokeWidth(dp(3.5f));
+        RectF outerRect = new RectF(cx - maxR * 0.95f, cy - maxR * 0.95f, cx + maxR * 0.95f, cy + maxR * 0.95f);
         canvas.drawArc(outerRect, -spinAngle * 0.8f, 75, false, paintRing);
         canvas.drawArc(outerRect, -spinAngle * 0.8f + 120, 75, false, paintRing);
         canvas.drawArc(outerRect, -spinAngle * 0.8f + 240, 75, false, paintRing);
 
-        // Inner Ring (Clockwise, Neon Cyan)
-        paintRing.setColor(0xFF00E5FF);
-        paintRing.setStrokeWidth(dp(3));
-        float innerR = maxR * 0.68f;
+        // Inner Rotating Ring (Secondary Neon)
+        paintRing.setColor(secondary);
+        paintRing.setStrokeWidth(dp(2.5f));
+        float innerR = maxR * 0.72f;
         RectF innerRect = new RectF(cx - innerR, cy - innerR, cx + innerR, cy + innerR);
-        canvas.drawArc(innerRect, spinAngle * 1.4f, 90, false, paintRing);
-        canvas.drawArc(innerRect, spinAngle * 1.4f + 180, 90, false, paintRing);
+        canvas.drawArc(innerRect, spinAngle * 1.3f, 90, false, paintRing);
+        canvas.drawArc(innerRect, spinAngle * 1.3f + 180, 90, false, paintRing);
 
-        // 4. Center Holographic Game Icon
+        // Center Game Icon Capsule
         if (gameIcon != null) {
-            float iconSize = maxR * 0.72f;
+            float iconSize = maxR * 0.70f;
             int left = (int) (cx - iconSize / 2f);
             int top = (int) (cy - iconSize / 2f);
             int right = (int) (cx + iconSize / 2f);
             int bottom = (int) (cy + iconSize / 2f);
 
-            // Glowing Icon Frame
+            // Icon Background
             RectF iconBgRect = new RectF(left - dp(6), top - dp(6), right + dp(6), bottom + dp(6));
-            paintRing.setColor(0xFFFF6E40);
-            paintRing.setStrokeWidth(dp(2));
-            canvas.drawRoundRect(iconBgRect, dp(16), dp(16), paintRing);
+            paintGlow.setShader(null);
+            paintGlow.setColor(0xEE141824);
+            canvas.drawRoundRect(iconBgRect, dp(14), dp(14), paintGlow);
+
+            paintRing.setColor(accent);
+            paintRing.setStrokeWidth(dp(2f));
+            canvas.drawRoundRect(iconBgRect, dp(14), dp(14), paintRing);
 
             gameIcon.setBounds(left, top, right, bottom);
             gameIcon.draw(canvas);
         }
 
-        // 5. Game Title Header
+        // --- RIGHT COLUMN: Telemetry Readout & Progress Feed ---
+        float rightX = w * 0.48f;
+        float startY = cy - maxR * 0.85f;
+
+        // Game Title
+        paintText.setTextAlign(Paint.Align.LEFT);
         paintText.setTextSize(sp(20));
-        paintText.setFakeBoldText(true);
-        canvas.drawText(gameTitle, cx, cy + maxR + dp(38), paintText);
+        paintText.setColor(Color.WHITE);
+        canvas.drawText(gameTitle + " // TURBO OVERDRIVE", rightX, startY, paintText);
 
-        // 6. Real-Time Telemetry Boost Stage Text
-        int stageIdx = Math.min((int) (progress * boostStages.length), boostStages.length - 1);
-        paintSubtext.setTextSize(sp(12));
-        paintSubtext.setFakeBoldText(true);
-        canvas.drawText(boostStages[stageIdx], cx, cy + maxR + dp(70), paintSubtext);
+        // Hardware Subtitle
+        paintSubtext.setTextAlign(Paint.Align.LEFT);
+        paintSubtext.setTextSize(sp(11.5f));
+        paintSubtext.setColor(secondary);
+        canvas.drawText("LAVA // DIMENSITY 7300 MEDIATEK OPTIMIZATION ACTIVE", rightX, startY + dp(22), paintSubtext);
 
-        // 7. Dynamic 120Hz Progress Energy Bar
-        float barW = w * 0.65f;
-        float barH = dp(6);
-        float barY = cy + maxR + dp(95);
-        float barLeft = cx - (barW / 2f);
+        // Telemetry Stages (Line by Line)
+        float telemetryStartY = startY + dp(48);
+        int activeStage = Math.min((int) (progress * boostStages.length), boostStages.length - 1);
 
-        // Track
+        for (int i = 0; i < boostStages.length; i++) {
+            float lineY = telemetryStartY + (i * dp(22));
+            if (i < activeStage) {
+                // Completed stage: Laser Green
+                paintTelemetry.setColor(0xFF00E676);
+                paintTelemetry.setTextSize(sp(11));
+                canvas.drawText(boostStages[i], rightX, lineY, paintTelemetry);
+            } else if (i == activeStage) {
+                // Currently engaging stage: Neon Yellow/White pulsating
+                paintTelemetry.setColor(0xFFFFD600);
+                paintTelemetry.setTextSize(sp(11.5f));
+                canvas.drawText(boostStages[i], rightX, lineY, paintTelemetry);
+            } else {
+                // Upcoming stage: Dim slate
+                paintTelemetry.setColor(0x5590A4AE);
+                paintTelemetry.setTextSize(sp(10.5f));
+                canvas.drawText(boostStages[i].replace("[OK]", "[..]"), rightX, lineY, paintTelemetry);
+            }
+        }
+
+        // Horizontal Progress Bar
+        float barY = telemetryStartY + (boostStages.length * dp(22)) + dp(12);
+        float barW = w * 0.44f;
+        float barH = dp(8);
+
+        // Bar Track
         paintGlow.setShader(null);
-        paintGlow.setColor(0xFF1E2838);
-        canvas.drawRoundRect(new RectF(barLeft, barY, barLeft + barW, barY + barH), dp(3), dp(3), paintGlow);
+        paintGlow.setColor(0xFF1B2332);
+        canvas.drawRoundRect(new RectF(rightX, barY, rightX + barW, barY + barH), dp(4), dp(4), paintGlow);
 
-        // Filled Energy
-        LinearGradient barGrad = new LinearGradient(
-                barLeft, barY, barLeft + (barW * progress), barY,
-                new int[]{0xFFFF3D00, 0xFFFF6E40, 0xFF00E5FF},
-                null,
-                Shader.TileMode.CLAMP
-        );
-        paintGlow.setShader(barGrad);
-        canvas.drawRoundRect(new RectF(barLeft, barY, barLeft + (barW * progress), barY + barH), dp(3), dp(3), paintGlow);
+        // Bar Fill
+        float fillW = barW * Math.min(1.0f, progress);
+        if (fillW > 0) {
+            LinearGradient barGrad = new LinearGradient(
+                    rightX, barY, rightX + fillW, barY,
+                    new int[]{accent, secondary, 0xFF00E5FF},
+                    null,
+                    Shader.TileMode.CLAMP
+            );
+            paintGlow.setShader(barGrad);
+            canvas.drawRoundRect(new RectF(rightX, barY, rightX + fillW, barY + barH), dp(4), dp(4), paintGlow);
+        }
+
+        // Percentage Text
+        int pct = Math.min(100, (int) (progress * 100));
+        paintText.setTextSize(sp(11));
+        paintText.setColor(secondary);
+        canvas.drawText(pct + "% COMPLETED", rightX + barW - dp(100), barY + dp(22), paintText);
+    }
+
+    private void drawPortraitOverdrive(Canvas canvas, int w, int h, int accent, int secondary) {
+        float cx = w / 2f;
+        float cy = h * 0.40f;
+        float maxR = Math.min(w, h) * 0.35f;
+
+        paintText.setTextAlign(Paint.Align.CENTER);
+        paintText.setTextSize(sp(18));
+        canvas.drawText(gameTitle, cx, cy + maxR + dp(34), paintText);
+
+        int stageIdx = Math.min((int) (progress * boostStages.length), boostStages.length - 1);
+        paintSubtext.setTextAlign(Paint.Align.CENTER);
+        paintSubtext.setTextSize(sp(11.5f));
+        canvas.drawText(boostStages[stageIdx], cx, cy + maxR + dp(62), paintSubtext);
     }
 
     private float dp(float val) {
