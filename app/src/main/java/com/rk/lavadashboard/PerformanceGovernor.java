@@ -157,11 +157,58 @@ public class PerformanceGovernor {
                 .putBoolean(KEY_FOV, isTabletFovActive).apply();
 
         if (isTabletFovActive) {
-            writeCmd("wm density 480");
-            Toast.makeText(context, " WIDE TABLET FOV: Active (480 DPI)", Toast.LENGTH_SHORT).show();
+            com.rk.lavadashboard.display.GamingDpiManager.applyDpi(context, com.rk.lavadashboard.display.GamingDpiManager.DPI_TABLET_FOV);
         } else {
-            writeCmd("wm density reset");
-            Toast.makeText(context, " STANDARD FOV: Restored", Toast.LENGTH_SHORT).show();
+            com.rk.lavadashboard.display.GamingDpiManager.applyDpi(context, com.rk.lavadashboard.display.GamingDpiManager.DPI_DEFAULT);
+        }
+    }
+
+    public static void setTouchBoostActive(Context context, boolean active) {
+        isTouchBoostActive = active;
+        if (context != null) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_TOUCH, isTouchBoostActive).apply();
+        }
+        if (isTouchBoostActive) {
+            writeCmd("settings put secure long_press_timeout 250; settings put system pointer_speed 7");
+        } else {
+            writeCmd("settings put secure long_press_timeout 400; settings put system pointer_speed 0");
+        }
+    }
+
+    public static void setDownscaleActive(Context context, String packageName, boolean active) {
+        isDownscaleActive = active;
+        if (context != null) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_DOWNSCALE, isDownscaleActive).apply();
+            if (active) {
+                ensurePrivilegeForFeature(context, "FSR Downscale");
+            }
+        }
+        if (isDownscaleActive && packageName != null && !packageName.isEmpty()) {
+            applyRenderDownscaleToPackage(packageName, downscaleValue);
+        } else if (!isDownscaleActive && packageName != null && !packageName.isEmpty()) {
+            writeCmd("cmd game mode standard " + packageName);
+        }
+    }
+
+    public static void setFpsgoLockActive(Context context, String packageName, boolean active) {
+        isFpsgoLocked = active;
+        if (context != null) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_FPSGO, isFpsgoLocked).apply();
+            if (active) {
+                ensurePrivilegeForFeature(context, "FPSGO Kernel Lock");
+            }
+        }
+        if (isFpsgoLocked) {
+            if (packageName != null && !packageName.isEmpty()) {
+                applyFpsgoPerformanceMode(packageName);
+            } else {
+                writeCmd("cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0");
+            }
+        } else {
+            writeCmd("cmd power set-fixed-performance-mode-enabled false");
         }
     }
 
@@ -201,6 +248,7 @@ public class PerformanceGovernor {
                 .apply();
 
         if (isDownscaleActive) {
+            ensurePrivilegeForFeature(context, "FSR Downscale");
             if (packageName != null && !packageName.isEmpty()) {
                 applyRenderDownscaleToPackage(packageName, downscaleValue);
             }
@@ -291,6 +339,8 @@ public class PerformanceGovernor {
         if (isFpsgoLocked) {
             if (packageName != null && !packageName.isEmpty()) {
                 applyFpsgoPerformanceMode(packageName);
+            } else {
+                writeCmd("cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0");
             }
             vibrate(context, 80);
             Toast.makeText(context,
@@ -298,7 +348,9 @@ public class PerformanceGovernor {
                     Toast.LENGTH_SHORT).show();
         } else {
             if (packageName != null && !packageName.isEmpty()) {
-                writeCmd("cmd game mode standard " + packageName);
+                writeCmd("cmd game mode standard " + packageName + "; cmd power set-fixed-performance-mode-enabled false; cmd power reset-dock-timeout");
+            } else {
+                writeCmd("cmd power set-fixed-performance-mode-enabled false; cmd power reset-dock-timeout");
             }
             vibrate(context, 40);
             Toast.makeText(context,
@@ -323,15 +375,11 @@ public class PerformanceGovernor {
     }
 
     /**
-     * Internal helper: issues "cmd game mode performance <pkg>" to the shell.
-     * Requires UID 2000 (Wireless ADB daemon) or UID 0 (root).
-     *
-     * This command is distinct from CUSTOM mode (Feature 1). Android GameManager
-     * maps PERFORMANCE → kernel FPSGO tier 3 (max headroom), whereas CUSTOM
-     * is used for the downscale surface render parameter.
+     * Internal helper: issues "cmd game mode performance <pkg>" to the shell
+     * and activates fixed performance mode on the Dimensity 7300 HAL.
      */
     private static void applyFpsgoPerformanceMode(String packageName) {
-        writeCmd("cmd game mode performance " + packageName);
+        writeCmd("cmd game mode performance " + packageName + "; cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0");
     }
 
     public static void syncAutoGames(Set<String> packageNames) {
@@ -357,6 +405,10 @@ public class PerformanceGovernor {
     public static void launchGameWithTurbo(Context context, String packageName) {
         setMode(context, MODE_TURBO);
 
+        // --- Feature: Auto RAM Purge on Launch ---
+        // Purge background app cache and dead processes before starting the game
+        purgeBackgroundRam(context);
+
         // --- Feature 1: FSR Render Downscale ---
         // If the user has enabled render downscaling, apply it to this game via Android GameManager.
         // This tells the system to render the game surface at a reduced internal resolution
@@ -375,6 +427,15 @@ public class PerformanceGovernor {
         if (isFpsgoLocked && packageName != null && !packageName.isEmpty()
                 && !isDownscaleActive /* custom mode already set by Feature 1 */) {
             applyFpsgoPerformanceMode(packageName);
+        }
+
+        // Ensure HUD starts docked to the edge tab so it never obscures game controls
+        context.getSharedPreferences(OverlayService.PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("is_minimized_to_edge", true).apply();
+        if (OverlayService.activeInstance != null) {
+            try {
+                OverlayService.activeInstance.minimizeHudToEdge();
+            } catch (Exception ignored) {}
         }
 
         Intent serviceIntent = new Intent(context, OverlayService.class);
@@ -396,6 +457,27 @@ public class PerformanceGovernor {
         }
     }
 
+    /**
+     * Feature: Esports Color Auto-Switch & Profile Control
+     * Mode 2 = Saturated / Vivid (Boosted color gamut for spotting enemies in shadows)
+     * Mode 0 = Natural / Standard
+     */
+    public static void setEsportsColorMode(Context context, boolean enabled) {
+        int mode = enabled ? 2 : 0;
+        try {
+            Settings.System.putInt(context.getContentResolver(), "display_color_mode", mode);
+        } catch (Exception ignored) {}
+        writeCmd("settings put system display_color_mode " + mode);
+    }
+
+    public static boolean isEsportsColorActive(Context context) {
+        try {
+            return Settings.System.getInt(context.getContentResolver(), "display_color_mode", 0) == 2;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static void takeInstantScreenshot(Context context) {
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Screenshots");
         if (!dir.exists()) dir.mkdirs();
@@ -413,15 +495,20 @@ public class PerformanceGovernor {
 
     public static void openAudioEqualizer(Context context) {
         try {
-            Intent intent = new Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(context, "Opening Sound Settings…", Toast.LENGTH_SHORT).show();
-            Intent sysSound = new Intent(Settings.ACTION_SOUND_SETTINGS);
-            sysSound.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try { context.startActivity(sysSound); } catch (Exception ignored) {}
+            com.rk.lavadashboard.audio.EsportsAudioEngine.getInstance(context).openAudioEqDialog(context);
+        } catch (Throwable t) {
+            Toast.makeText(context, "Audio Engine: " + t.getMessage(), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    public static void toggleFootstepBoost(Context context) {
+        com.rk.lavadashboard.audio.EsportsAudioEngine engine = com.rk.lavadashboard.audio.EsportsAudioEngine.getInstance(context);
+        boolean newState = !engine.isAudioEnabled();
+        engine.setAudioEnabled(newState);
+        if (newState) {
+            engine.applyPreset(com.rk.lavadashboard.audio.EsportsAudioEngine.PRESET_FOOTSTEPS);
+        }
+        Toast.makeText(context, newState ? "Footsteps Boost: ACTIVE" : "Footsteps Boost: OFF", Toast.LENGTH_SHORT).show();
     }
 
     public static void logMatchSession(String csvLine) {
@@ -449,11 +536,31 @@ public class PerformanceGovernor {
         }).start();
     }
 
+    public static void ensurePrivilegeForFeature(Context context, String featureName) {
+        if (context == null) return;
+        com.rk.lavadashboard.telemetry.privilege.PrivilegeManager pm =
+                com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.getInstance(context);
+        if (!pm.isElevated()) {
+            if (pm.isShizukuAvailable()) {
+                if (!pm.isShizukuGranted()) {
+                    Toast.makeText(context, "Requesting Shizuku authorization for " + featureName + "...", Toast.LENGTH_SHORT).show();
+                    pm.requestShizukuPermission(1001);
+                }
+            } else {
+                Toast.makeText(context, "Shizuku not running. Start Shizuku to apply hardware " + featureName, Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
     private static void vibrate(Context context, long ms) {
+        if (context == null) return;
         try {
-            Vibrator v = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
-            if (v != null && v.hasVibrator()) {
-                v.vibrate(ms);
+            if (ms >= 70) {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(context).heavyClick();
+            } else if (ms >= 30) {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(context).click();
+            } else {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(context).tick();
             }
         } catch (Exception ignored) {}
     }

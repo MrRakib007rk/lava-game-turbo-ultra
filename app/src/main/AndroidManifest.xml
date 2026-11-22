@@ -16,6 +16,7 @@
 
     <!-- Query All Packages for Game Launcher & Auto-HUD Management -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <queries>
         <intent>
@@ -35,7 +36,7 @@
         <activity
             android:name=".SplashActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -45,7 +46,8 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="false"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:launchMode="singleTop" />
 
@@ -53,17 +55,24 @@
             android:name=".telemetry.ui.SessionAnalyticsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="sensorLandscape" />
 
         <activity
             android:name=".scene.SceneControlActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="sensorLandscape" />
+
+        <activity
+            android:name=".gameprofile.GameProfileActivity"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <service
             android:name=".OverlayService"
-            android:exported="false"
+            android:exported="true"
             android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property

@@ -132,7 +132,10 @@ public class GameTurboTileService extends TileService {
     /**
      * Long-press: opens MainActivity so the user can access the full dashboard.
      * Uses startActivityAndCollapse() so the shade closes cleanly.
+     * The Intent overload is deprecated in API 34+ — guarded by version check,
+     * so @SuppressWarnings("deprecation") is safe here.
      */
+    @SuppressWarnings("deprecation")
     public void onLongClick() {
         // Build an explicit intent to MainActivity
         Intent intent = new Intent(getApplicationContext(), MainActivity.class);

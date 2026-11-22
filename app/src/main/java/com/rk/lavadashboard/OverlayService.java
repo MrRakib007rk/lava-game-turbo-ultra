@@ -36,7 +36,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -66,14 +68,22 @@ public class OverlayService extends Service {
     public static volatile boolean isCrosshairActive = false;
     public static volatile boolean isNotesActive = false;
     public static volatile boolean isBrowserActive = false;
-    private static volatile OverlayService activeInstance;
+    public static volatile OverlayService activeInstance;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private HandlerThread bgThread;
     private Handler bgHandler;
 
     private WindowManager windowManager;
-    private LinearLayout overlay;
+    private ViewGroup overlay;
+    private LinearLayout panel;
+    private LinearLayout edgeHandleView;
+    private TextView edgeHandleFpsText;
+    private TextView edgeHandleChevron;
+    private View edgeHandleStatusDot;
+    private boolean isMinimizedToEdge = false;
+    private boolean isDockedOnRightEdge = false;
+    private int lastExpandedX = -1, lastExpandedY = -1;
     private WindowManager.LayoutParams overlayParams;
     private TextView headerText;
     private TextView statusDot;
@@ -82,10 +92,14 @@ public class OverlayService extends Service {
 
     // Action buttons in Footer
     private TextView btnMode;
+    private TextView btnFsr;
+    private TextView btnFpsgo;
     private TextView btnAim;
     private TextView btnNotes;
     private TextView btnWeb;
     private TextView btnDnd;
+    private TextView btnSteps;
+    private TextView btnDpi;
     private TextView btnBench;
     private TextView btnSnap;
     private TextView btnBoost;
@@ -129,6 +143,7 @@ public class OverlayService extends Service {
     private boolean receiverRegistered = false;
     private boolean thermalWarningTriggered = false;
     private volatile String lastActiveGame = "In-Game";
+    private volatile String lastActivePkg = null;
     private int outOfGameSeconds = 0;
 
     private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
@@ -201,8 +216,12 @@ public class OverlayService extends Service {
         String miniText;
         int statusColor;
         boolean isThermalOverheat;
+        boolean isEarlyThrottleRisk;
+        String throttleWarningMsg;
         int activeFps = 0;
         float currentTempC = 0f;
+        float cpuTempC = 0f;
+        float gpuTempC = 0f;
     }
 
     @Override
@@ -238,9 +257,15 @@ public class OverlayService extends Service {
             IntentFilter filter = new IntentFilter();
             filter.addAction(NotificationBlockerHelper.ACTION_NOTIFICATION_BLOCKED);
             filter.addAction(NotificationBlockerHelper.ACTION_BLOCKER_SETTINGS_CHANGED);
-            registerReceiver(blockerReceiver, filter);
+            if (Build.VERSION.SDK_INT >= 34) {
+                registerReceiver(blockerReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(blockerReceiver, filter);
+            }
             blockerReceiverRegistered = true;
         } catch (Exception ignored) {}
+
+        startChoreographer();
 
 
 
@@ -308,13 +333,21 @@ public class OverlayService extends Service {
         if (isTouchLocked) {
             overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
             overlay.setAlpha(0.78f);
             if (footerControls != null) footerControls.setVisibility(View.GONE);
             Toast.makeText(this, "Ghost Mode ON: Touch passes through to game. Unlock from notification bar.", Toast.LENGTH_LONG).show();
         } else {
             overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            }
             overlay.setAlpha(1.0f);
             if (footerControls != null && expanded) footerControls.setVisibility(View.VISIBLE);
             Toast.makeText(this, "Overlay Touch Unlocked", Toast.LENGTH_SHORT).show();
@@ -531,6 +564,14 @@ public class OverlayService extends Service {
             btnMode.setText("[ " + PerformanceGovernor.getModeLabel() + " ]");
             btnMode.setTextColor(PerformanceGovernor.getModeColor());
         }
+        if (btnFsr != null) {
+            btnFsr.setText("[ " + PerformanceGovernor.getDownscaleLabel() + " ]");
+            btnFsr.setTextColor(PerformanceGovernor.isDownscaleActive ? 0xFF00E5FF : 0xFF78909C);
+        }
+        if (btnFpsgo != null) {
+            btnFpsgo.setText("[ " + PerformanceGovernor.getFpsgoLabel() + " ]");
+            btnFpsgo.setTextColor(PerformanceGovernor.getFpsgoColor());
+        }
         if (btnBench != null) {
             if (BenchmarkEngine.isRecording()) {
                 btnBench.setText("[ REC: " + BenchmarkEngine.getElapsedFormatted() + " ]");
@@ -543,6 +584,18 @@ public class OverlayService extends Service {
         if (btnDnd != null) {
             btnDnd.setText(getDndButtonLabel());
             btnDnd.setTextColor(getDndButtonColor());
+        }
+        if (btnSteps != null) {
+            boolean audioOn = com.rk.lavadashboard.audio.EsportsAudioEngine.getInstance(this).isAudioEnabled();
+            int preset = com.rk.lavadashboard.audio.EsportsAudioEngine.getInstance(this).getCurrentPreset();
+            String name = (preset == com.rk.lavadashboard.audio.EsportsAudioEngine.PRESET_FOOTSTEPS) ? "STEPS" : "EQ";
+            btnSteps.setText(audioOn ? "[ " + name + ": ON ]" : "[ " + name + ": OFF ]");
+            btnSteps.setTextColor(audioOn ? 0xFFFF7043 : 0xFF78909C);
+        }
+        if (btnDpi != null) {
+            int dpi = com.rk.lavadashboard.display.GamingDpiManager.getActiveDpi(this);
+            btnDpi.setText("[ DPI: " + dpi + " ]");
+            btnDpi.setTextColor(dpi != com.rk.lavadashboard.display.GamingDpiManager.DEFAULT_DPI ? 0xFF00E5FF : 0xFF90A4AE);
         }
     }
 
@@ -634,10 +687,14 @@ public class OverlayService extends Service {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         int savedX = prefs.getInt("hud_x", dp(14));
         int savedY = prefs.getInt("hud_y", dp(85));
+        isMinimizedToEdge = prefs.getBoolean("is_minimized_to_edge", true);
+        isDockedOnRightEdge = prefs.getBoolean("is_docked_on_right_edge", false);
 
-        int themeColor = prefs.getInt("hud_theme_color", 0xFF00E5FF);
+        int themeColor = prefs.getInt("hud_theme_color", 0xFFFF3D00);
 
-        final LinearLayout panel = new LinearLayout(this);
+        final FrameLayout root = new FrameLayout(this);
+
+        panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(11), dp(8), dp(11), dp(8));
 
@@ -647,7 +704,7 @@ public class OverlayService extends Service {
         bg.setStroke(dp(1.3f), themeColor);
         panel.setBackground(bg);
 
-        // Header Row with Status Dot + Title
+        // Header Row with Status Dot + Title + Dock to Edge Button
         LinearLayout headerRow = new LinearLayout(this);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -660,11 +717,30 @@ public class OverlayService extends Service {
         headerRow.addView(statusDot);
 
         headerText = new TextView(this);
-        headerText.setText("TURBO HUD  •  −");
+        headerText.setText("LAVA TURBO HUD  •  −");
         headerText.setTextColor(Color.WHITE);
         headerText.setTextSize(11.5f);
         headerText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        LinearLayout.LayoutParams htParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        headerText.setLayoutParams(htParams);
         headerRow.addView(headerText);
+
+        // Dock to Edge Tab Button in Header
+        TextView btnDockEdge = new TextView(this);
+        btnDockEdge.setText(" [⇥] ");
+        btnDockEdge.setTextColor(0xFFFF3D00);
+        btnDockEdge.setTextSize(11.5f);
+        btnDockEdge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        btnDockEdge.setPadding(dp(6), dp(1), dp(4), dp(1));
+        btnDockEdge.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_UP) {
+                minimizeHudToEdge();
+                return true;
+            }
+            return ev.getAction() == MotionEvent.ACTION_DOWN;
+        });
+        btnDockEdge.setOnClickListener(v -> minimizeHudToEdge());
+        headerRow.addView(btnDockEdge);
 
         panel.addView(headerRow);
 
@@ -675,7 +751,7 @@ public class OverlayService extends Service {
         metricsView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         metricsView.setLineSpacing(dp(2), 1.0f);
         metricsView.setText("Initializing telemetry…");
-                android.widget.ScrollView details = new android.widget.ScrollView(this) {
+        android.widget.ScrollView details = new android.widget.ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int limit = Math.max(dp(64), getResources().getDisplayMetrics().heightPixels / 2);
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
@@ -693,42 +769,52 @@ public class OverlayService extends Service {
         footerControls.setOrientation(LinearLayout.VERTICAL);
         footerControls.setPadding(0, dp(6), 0, dp(1));
 
-        // Row 1: Mode Governor | Aim | Notes | Web | DND
+        // Row 1: Mode Governor | FSR Downscale | FPSGO Lock | Aim | Notes | Web | DND
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setGravity(Gravity.CENTER_VERTICAL);
         row1.setPadding(0, 0, 0, dp(4));
 
         btnMode = createFooterBtn("[ " + PerformanceGovernor.getModeLabel() + " ]", PerformanceGovernor.getModeColor());
+        btnFsr = createFooterBtn("[ " + PerformanceGovernor.getDownscaleLabel() + " ]", PerformanceGovernor.isDownscaleActive ? 0xFF00E5FF : 0xFF78909C);
+        btnFpsgo = createFooterBtn("[ " + PerformanceGovernor.getFpsgoLabel() + " ]", PerformanceGovernor.getFpsgoColor());
         btnAim = createFooterBtn(isCrosshairActive ? "[ AIM: ON ]" : "[ AIM ]", isCrosshairActive ? 0xFF00E676 : 0xFF80CBC4);
         btnNotes = createFooterBtn(isNotesActive ? "[ NOTE: ON ]" : "[ NOTE ]", isNotesActive ? 0xFF00E5FF : 0xFF90CAF9);
         btnWeb = createFooterBtn(isBrowserActive ? "[ WEB: ON ]" : "[ WEB ]", isBrowserActive ? 0xFFE040FB : 0xFFCE93D8);
         btnDnd = createFooterBtn(getDndButtonLabel(), getDndButtonColor());
+        btnSteps = createFooterBtn("[ STEPS: OFF ]", 0xFFFF7043);
 
         row1.addView(btnMode);
+        row1.addView(btnFsr);
+        row1.addView(btnFpsgo);
         row1.addView(btnAim);
         row1.addView(btnNotes);
         row1.addView(btnWeb);
         row1.addView(btnDnd);
+        row1.addView(btnSteps);
         android.widget.HorizontalScrollView row1Scroll = new android.widget.HorizontalScrollView(this);
         row1Scroll.addView(row1);
         footerControls.addView(row1Scroll);
 
-        // Row 2: Benchmark | Screenshot | Boost RAM | Ghost Lock | Close
+        // Row 2: Benchmark | Screenshot | Boost RAM | Ghost Lock | Dock Edge | Close
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
 
         btnBench = createFooterBtn("[ BENCH ]", 0xFFFFD54F);
+        btnDpi = createFooterBtn("[ DPI: 480 ]", 0xFF00E5FF);
         btnSnap = createFooterBtn("Capture", 0xFF80D8FF);
         btnBoost = createFooterBtn("[ BOOST ]", 0xFF69F0AE);
         btnLock = createFooterBtn("[ GHOST ]", 0xFFE040FB);
+        TextView btnDockMini = createFooterBtn("[ EDGE ]", 0xFFFF1744);
         btnClose = createFooterBtn("Close", 0xFFFF5252);
 
         row2.addView(btnBench);
+        row2.addView(btnDpi);
         row2.addView(btnSnap);
         row2.addView(btnBoost);
         row2.addView(btnLock);
+        row2.addView(btnDockMini);
         row2.addView(btnClose);
         android.widget.HorizontalScrollView row2Scroll = new android.widget.HorizontalScrollView(this);
         row2Scroll.addView(row2);
@@ -747,17 +833,25 @@ public class OverlayService extends Service {
             if (expanded) {
                 metricsView.setVisibility(View.VISIBLE);
                 footerControls.setVisibility(isTouchLocked ? View.GONE : View.VISIBLE);
-                headerText.setText("TURBO HUD  •  −");
+                headerText.setText("LAVA TURBO HUD  •  −");
             } else {
                 metricsView.setVisibility(View.GONE);
                 footerControls.setVisibility(View.GONE);
-                headerText.setText("TURBO HUD  •  +");
+                headerText.setText("LAVA TURBO HUD  •  +");
             }
             if (bgHandler != null) { bgHandler.removeCallbacks(refreshTask); bgHandler.post(refreshTask); }
         });
 
         btnMode.setOnClickListener(v -> {
             PerformanceGovernor.cycleMode(this);
+            updateFooterControlsState();
+        });
+        btnFsr.setOnClickListener(v -> {
+            PerformanceGovernor.toggleRenderDownscale(this, lastActivePkg);
+            updateFooterControlsState();
+        });
+        btnFpsgo.setOnClickListener(v -> {
+            PerformanceGovernor.toggleFpsgoLock(this, lastActivePkg);
             updateFooterControlsState();
         });
         btnAim.setOnClickListener(v -> toggleCrosshair());
@@ -769,6 +863,19 @@ public class OverlayService extends Service {
             Toast.makeText(this, enabled ? " Game DND Shield: ACTIVE" : "Game DND Shield: PAUSED", Toast.LENGTH_SHORT).show();
         });
 
+        btnSteps.setOnClickListener(v -> {
+            PerformanceGovernor.toggleFootstepBoost(this);
+            updateFooterControlsState();
+        });
+        btnSteps.setOnLongClickListener(v -> {
+            PerformanceGovernor.openAudioEqualizer(this);
+            return true;
+        });
+
+        btnDpi.setOnClickListener(v -> {
+            com.rk.lavadashboard.display.GamingDpiManager.showDpiSelectionDialog(this);
+        });
+
         btnBench.setOnClickListener(v -> {
             float temp = batteryTempTenths > 0 ? batteryTempTenths / 10.0f : 36.0f;
             toggleBenchmark(currentUiFps, temp, lastActiveGame);
@@ -776,6 +883,7 @@ public class OverlayService extends Service {
         btnSnap.setOnClickListener(v -> PerformanceGovernor.takeInstantScreenshot(this));
         btnBoost.setOnClickListener(v -> PerformanceGovernor.purgeBackgroundRam(this));
         btnLock.setOnClickListener(v -> toggleTouchLock());
+        btnDockMini.setOnClickListener(v -> minimizeHudToEdge());
 
         btnClose.setOnClickListener(v -> {
             stopOverlay();
@@ -811,7 +919,7 @@ public class OverlayService extends Service {
                             overlayParams.x = Math.max(0, Math.min(maxX, initialX + dx));
                             overlayParams.y = Math.max(0, Math.min(maxY, initialY + dy));
                             try {
-                                windowManager.updateViewLayout(panel, overlayParams);
+                                windowManager.updateViewLayout(root, overlayParams);
                             } catch (Exception ignored) {}
                         }
                         return true;
@@ -820,7 +928,13 @@ public class OverlayService extends Service {
                         if (!isDragging) {
                             v.performClick();
                         } else {
-                            snapToNearestEdge(panel);
+                            DisplayMetrics dm = getResources().getDisplayMetrics();
+                            int viewW = panel.getWidth() > 0 ? panel.getWidth() : dp(280);
+                            if (overlayParams.x <= dp(10) || overlayParams.x >= (dm.widthPixels - viewW - dp(10))) {
+                                minimizeHudToEdge();
+                            } else {
+                                snapToNearestEdge(panel);
+                            }
                         }
                         return true;
                 }
@@ -828,33 +942,157 @@ public class OverlayService extends Service {
             }
         };
 
-        panel.setOnTouchListener(dragOrClick);
-        headerRow.setOnTouchListener(dragOrClick);
-        headerText.setMaxWidth(Math.min(dp(340), getResources().getDisplayMetrics().widthPixels - dp(40)));
+        headerText.setOnTouchListener(dragOrClick);
+        headerText.setMaxWidth(Math.min(dp(340), getResources().getDisplayMetrics().widthPixels - dp(60)));
         headerText.setText(expanded ? "Game telemetry" : "Reading metrics");
+
+        // --- Build RedMagic In-Game Edge Pull-In Mini Sidebar Handle (Feature 3) ---
+        edgeHandleView = new LinearLayout(this);
+        edgeHandleView.setOrientation(LinearLayout.VERTICAL);
+        edgeHandleView.setGravity(Gravity.CENTER);
+        edgeHandleView.setMinimumWidth(dp(30));
+        edgeHandleView.setPadding(dp(4), dp(8), dp(4), dp(8));
+
+        edgeHandleStatusDot = new View(this);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        dotLp.setMargins(0, 0, 0, dp(4));
+        edgeHandleStatusDot.setLayoutParams(dotLp);
+        edgeHandleStatusDot.setBackground(createCircleDrawable(0xFF00E676));
+        edgeHandleView.addView(edgeHandleStatusDot);
+
+        edgeHandleFpsText = new TextView(this);
+        edgeHandleFpsText.setText("120");
+        edgeHandleFpsText.setTextColor(0xFFE2F1F8);
+        edgeHandleFpsText.setTextSize(9.5f);
+        edgeHandleFpsText.setMaxLines(1);
+        edgeHandleFpsText.setSingleLine(true);
+        edgeHandleFpsText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        edgeHandleFpsText.setGravity(Gravity.CENTER);
+        edgeHandleView.addView(edgeHandleFpsText);
+
+        edgeHandleChevron = new TextView(this);
+        edgeHandleChevron.setText("›");
+        edgeHandleChevron.setTextColor(0xFFFF1744);
+        edgeHandleChevron.setTextSize(14f);
+        edgeHandleChevron.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        edgeHandleChevron.setGravity(Gravity.CENTER);
+        edgeHandleView.addView(edgeHandleChevron);
+
+        updateEdgeHandleAppearance(0xFFFF1744);
+
+        View.OnTouchListener edgeTouchListener = new View.OnTouchListener() {
+            private float startX, startY;
+            private int initY;
+            private boolean isDraggingY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (overlayParams == null || isTouchLocked) return false;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getRawX();
+                        startY = event.getRawY();
+                        initY = overlayParams.y;
+                        isDraggingY = false;
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = event.getRawX() - startX;
+                        float dy = event.getRawY() - startY;
+
+                        if (!isDraggingY && Math.abs(dy) > touchSlop) {
+                            isDraggingY = true;
+                        }
+
+                        if (isDraggingY) {
+                            DisplayMetrics dm = getResources().getDisplayMetrics();
+                            int maxY = Math.max(dp(20), dm.heightPixels - dp(90));
+                            overlayParams.y = Math.max(dp(20), Math.min(maxY, initY + (int) dy));
+                            try {
+                                windowManager.updateViewLayout(root, overlayParams);
+                            } catch (Exception ignored) {}
+                        }
+
+                        boolean pulledInward = isDockedOnRightEdge ? (dx < -dp(22)) : (dx > dp(22));
+                        if (pulledInward) {
+                            expandHudFromEdge();
+                            return true;
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        float totalDx = event.getRawX() - startX;
+                        boolean pulledIn = isDockedOnRightEdge ? (totalDx < -dp(18)) : (totalDx > dp(18));
+                        if (!isDraggingY || pulledIn) {
+                            expandHudFromEdge();
+                        } else {
+                            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                    .putInt("edge_handle_y", overlayParams.y)
+                                    .apply();
+                        }
+                        return true;
+                }
+                return false;
+            }
+        };
+        edgeHandleView.setOnTouchListener(edgeTouchListener);
+
+        root.addView(panel);
+        root.addView(edgeHandleView);
 
         overlayParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        }
         overlayParams.gravity = Gravity.TOP | Gravity.START;
-        overlayParams.x = savedX;
-        overlayParams.y = savedY;
-                panel.addOnLayoutChangeListener((v, left, top, right, bottom, oldL, oldT, oldR, oldB) -> {
-            if (overlay != panel || overlayParams == null) return;
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            int x = HudBounds.clamp(overlayParams.x, dm.widthPixels, right-left);
-            int y = HudBounds.clamp(overlayParams.y, dm.heightPixels, bottom-top);
-            if (x != overlayParams.x || y != overlayParams.y) {
-                overlayParams.x = x;
-                overlayParams.y = y;
-                windowManager.updateViewLayout(panel, overlayParams);
+
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        if (isMinimizedToEdge) {
+            panel.setVisibility(View.GONE);
+            edgeHandleView.setVisibility(View.VISIBLE);
+            int handleW = dp(26);
+            overlayParams.x = isDockedOnRightEdge ? (dm.widthPixels - handleW) : 0;
+            int savedHandleY = prefs.getInt("edge_handle_y", savedY);
+            overlayParams.y = Math.max(dp(20), Math.min(dm.heightPixels - dp(90), savedHandleY));
+        } else {
+            panel.setVisibility(View.VISIBLE);
+            edgeHandleView.setVisibility(View.GONE);
+            overlayParams.x = savedX;
+            overlayParams.y = savedY;
+        }
+
+        root.addOnLayoutChangeListener((v, left, top, right, bottom, oldL, oldT, oldR, oldB) -> {
+            if (overlay != root || overlayParams == null) return;
+            DisplayMetrics dMetrics = getResources().getDisplayMetrics();
+            if (isMinimizedToEdge) {
+                int handleW = right - left > 0 ? (right - left) : dp(26);
+                int targetX = isDockedOnRightEdge ? (dMetrics.widthPixels - handleW) : 0;
+                int targetY = Math.max(dp(20), Math.min(dMetrics.heightPixels - dp(90), overlayParams.y));
+                if (overlayParams.x != targetX || overlayParams.y != targetY) {
+                    overlayParams.x = targetX;
+                    overlayParams.y = targetY;
+                    windowManager.updateViewLayout(root, overlayParams);
+                }
+            } else {
+                int x = HudBounds.clamp(overlayParams.x, dMetrics.widthPixels, right - left);
+                int y = HudBounds.clamp(overlayParams.y, dMetrics.heightPixels, bottom - top);
+                if (x != overlayParams.x || y != overlayParams.y) {
+                    overlayParams.x = x;
+                    overlayParams.y = y;
+                    windowManager.updateViewLayout(root, overlayParams);
+                }
             }
         });
-        overlay = panel;
+
+        overlay = root;
         updateOverlayVisibility();
         windowManager.addView(overlay, overlayParams);
     }
@@ -863,9 +1101,22 @@ public class OverlayService extends Service {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(color);
-        tv.setTextSize(11f);
+        tv.setTextSize(10.5f);
         tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tv.setPadding(dp(8), dp(8), dp(8), dp(8));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(7), dp(4), dp(7), dp(4));
+
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setCornerRadius(dp(5));
+        gd.setColor(0x33101826);
+        gd.setStroke(dp(1), (color & 0x00FFFFFF) | 0x55000000);
+        tv.setBackground(gd);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        tv.setLayoutParams(lp);
         return tv;
     }
 
@@ -897,13 +1148,126 @@ public class OverlayService extends Service {
                 .apply();
     }
 
+    public void minimizeHudToEdge() {
+        if (overlay == null || overlayParams == null) return;
+        isMinimizedToEdge = true;
+        lastExpandedX = overlayParams.x;
+        lastExpandedY = overlayParams.y;
+
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int screenWidth = dm.widthPixels;
+        int panelW = panel != null && panel.getWidth() > 0 ? panel.getWidth() : dp(280);
+        int center = lastExpandedX + (panelW / 2);
+        isDockedOnRightEdge = (center > screenWidth / 2);
+
+        updateEdgeHandleAppearance(0xFFFF3D00);
+
+        if (panel != null) panel.setVisibility(View.GONE);
+        if (edgeHandleView != null) edgeHandleView.setVisibility(View.VISIBLE);
+
+        int handleWidth = dp(26);
+        overlayParams.x = isDockedOnRightEdge ? (screenWidth - handleWidth) : 0;
+        int savedY = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("edge_handle_y", lastExpandedY);
+        int maxY = Math.max(dp(20), dm.heightPixels - dp(90));
+        overlayParams.y = Math.max(dp(20), Math.min(maxY, savedY));
+
+        try {
+            windowManager.updateViewLayout(overlay, overlayParams);
+        } catch (Exception ignored) {}
+
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("is_minimized_to_edge", true)
+                .putBoolean("is_docked_on_right_edge", isDockedOnRightEdge)
+                .apply();
+        Toast.makeText(this, "Lava HUD docked to edge tab. Pull inward to open.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void expandHudFromEdge() {
+        if (overlay == null || overlayParams == null) return;
+        isMinimizedToEdge = false;
+        expanded = true;
+        if (edgeHandleView != null) edgeHandleView.setVisibility(View.GONE);
+        if (panel != null) {
+            panel.setVisibility(View.VISIBLE);
+            View details = panel.getChildCount() > 1 ? panel.getChildAt(1) : null;
+            if (details != null) details.setVisibility(View.VISIBLE);
+            if (metricsView != null) metricsView.setVisibility(View.VISIBLE);
+            if (footerControls != null) footerControls.setVisibility(isTouchLocked ? View.GONE : View.VISIBLE);
+            if (headerText != null) headerText.setText("LAVA TURBO HUD  •  −");
+        }
+
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int screenWidth = dm.widthPixels;
+        int panelW = panel != null && panel.getWidth() > 0 ? panel.getWidth() : dp(280);
+
+        int targetX = isDockedOnRightEdge
+                ? Math.max(dp(8), screenWidth - panelW - dp(8))
+                : dp(8);
+        overlayParams.x = targetX;
+        int maxY = Math.max(dp(24), dm.heightPixels - (panel != null && panel.getHeight() > 0 ? panel.getHeight() : dp(200)));
+        overlayParams.y = Math.max(dp(24), Math.min(maxY, overlayParams.y));
+
+        try {
+            windowManager.updateViewLayout(overlay, overlayParams);
+        } catch (Exception ignored) {}
+
+        if (panel != null && ValueAnimator.areAnimatorsEnabled()) {
+            panel.setAlpha(0.2f);
+            panel.setScaleX(0.85f);
+            panel.setScaleY(0.85f);
+            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+        }
+
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("is_minimized_to_edge", false)
+                .putInt("hud_x", overlayParams.x)
+                .putInt("hud_y", overlayParams.y)
+                .apply();
+        if (bgHandler != null) { bgHandler.removeCallbacks(refreshTask); bgHandler.post(refreshTask); }
+    }
+
+    private void updateEdgeHandleAppearance(int accentColor) {
+        if (edgeHandleView == null) return;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xEE0B0F16); // RedMagic stealth obsidian
+        bg.setStroke(dp(1.3f), accentColor != 0 ? accentColor : 0xFFFF1744);
+        float rad = dp(13);
+        if (isDockedOnRightEdge) {
+            bg.setCornerRadii(new float[]{rad, rad, 0, 0, 0, 0, rad, rad});
+            edgeHandleView.setPadding(dp(5), dp(8), dp(3), dp(8));
+        } else {
+            bg.setCornerRadii(new float[]{0, 0, rad, rad, rad, rad, 0, 0});
+            edgeHandleView.setPadding(dp(3), dp(8), dp(5), dp(8));
+        }
+        edgeHandleView.setBackground(bg);
+        if (edgeHandleChevron != null) {
+            edgeHandleChevron.setText(isDockedOnRightEdge ? "‹" : "›");
+            edgeHandleChevron.setTextColor(accentColor != 0 ? accentColor : 0xFFFF1744);
+        }
+    }
+
+    private GradientDrawable createCircleDrawable(int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(color);
+        return d;
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (overlay != null && overlayParams != null) {
             DisplayMetrics dm = getResources().getDisplayMetrics();
-            overlayParams.x = Math.max(dp(8), Math.min(overlayParams.x, dm.widthPixels - overlay.getWidth()));
-            overlayParams.y = Math.max(dp(24), Math.min(overlayParams.y, dm.heightPixels - overlay.getHeight()));
+            if (isMinimizedToEdge) {
+                int handleW = edgeHandleView != null && edgeHandleView.getWidth() > 0 ? edgeHandleView.getWidth() : dp(26);
+                overlayParams.x = isDockedOnRightEdge ? (dm.widthPixels - handleW) : 0;
+                overlayParams.y = Math.max(dp(20), Math.min(dm.heightPixels - dp(90), overlayParams.y));
+            } else {
+                int pW = panel != null && panel.getWidth() > 0 ? panel.getWidth() : dp(280);
+                int pH = panel != null && panel.getHeight() > 0 ? panel.getHeight() : dp(160);
+                overlayParams.x = Math.max(dp(8), Math.min(overlayParams.x, dm.widthPixels - pW));
+                overlayParams.y = Math.max(dp(24), Math.min(overlayParams.y, dm.heightPixels - pH));
+            }
             try {
                 windowManager.updateViewLayout(overlay, overlayParams);
             } catch (Exception ignored) {}
@@ -917,8 +1281,8 @@ public class OverlayService extends Service {
             statusDot.setTextColor(snap.statusColor);
         }
 
-        // Thermal Guardian Check
-        if (snap.isThermalOverheat) {
+        // Multi-Zone Thermal Guardian Alert Check (Feature 1)
+        if (snap.isThermalOverheat || snap.isEarlyThrottleRisk) {
             if (!thermalWarningTriggered) {
                 thermalWarningTriggered = true;
                 vibrateThermalAlert();
@@ -927,20 +1291,38 @@ public class OverlayService extends Service {
             thermalWarningTriggered = false;
         }
 
+        // Update RedMagic Edge Handle Telemetry (Feature 3)
+        if (edgeHandleStatusDot != null) {
+            edgeHandleStatusDot.setBackground(createCircleDrawable(snap.statusColor));
+        }
+        if (edgeHandleFpsText != null) {
+            edgeHandleFpsText.setText(snap.activeFps > 0 ? String.valueOf(snap.activeFps) : "FPS");
+            edgeHandleFpsText.setTextColor(snap.isThermalOverheat ? 0xFFFF1744 : (snap.isEarlyThrottleRisk ? 0xFFFF9100 : 0xFFE2F1F8));
+        }
+        if (isMinimizedToEdge) {
+            updateEdgeHandleAppearance(snap.statusColor);
+        }
+
         if (expanded) {
             if (metricsView != null) metricsView.setText(snap.fullText);
             if (headerText != null) {
-                if (snap.isThermalOverheat) {
-                    headerText.setText(String.format(Locale.US, "OVERHEAT ALERT: %.1f°C", snap.currentTempC));
-                    headerText.setTextColor(0xFFFF1744);
+                if (snap.throttleWarningMsg != null) {
+                    headerText.setText(snap.throttleWarningMsg);
+                    headerText.setTextColor(snap.statusColor);
                 } else {
-                    headerText.setText(isTouchLocked ? "TURBO HUD [LOCKED]" : "TURBO HUD  •  −");
+                    headerText.setText(isTouchLocked ? "LAVA TURBO HUD [LOCKED]" : "LAVA TURBO HUD  •  −");
                     headerText.setTextColor(Color.WHITE);
                 }
             }
         } else {
             if (headerText != null) {
-                headerText.setText(snap.miniText);
+                if (snap.throttleWarningMsg != null) {
+                    headerText.setText(snap.miniText + (snap.isThermalOverheat ? "  [HOT]" : "  [THROTTLE RISK]"));
+                    headerText.setTextColor(snap.statusColor);
+                } else {
+                    headerText.setText(snap.miniText);
+                    headerText.setTextColor(Color.WHITE);
+                }
             }
         }
         updateFooterControlsState();
@@ -950,7 +1332,7 @@ public class OverlayService extends Service {
         try {
             Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v != null && v.hasVibrator()) {
-                v.vibrate(new long[]{0, 150, 100, 150}, -1);
+                v.vibrate(new long[]{0, 120, 80, 120}, -1);
             }
         } catch (Exception ignored) {}
     }
@@ -1023,7 +1405,7 @@ public class OverlayService extends Service {
 
         // Measure live TCP latency & jitter every 2 seconds
         if (pingTick % 2 == 0) {
-            int newPing = NetworkGovernor.measureDiagnosticsPing(750);
+            int newPing = NetworkGovernor.measureDiagnosticsPing(150);
             if (newPing >= 0) {
                 if (pingMs >= 0) {
                     pingJitterMs = Math.abs(newPing - pingMs);
@@ -1047,24 +1429,65 @@ public class OverlayService extends Service {
                 ? String.format(Locale.US, "%d ms (±%dms • %s)", pingMs, pingJitterMs, pingRating)
                 : "Offline";
 
-        // Status color indicator based on battery temp & thermal state
-        if (snap.isThermalOverheat || thermalIndex >= 3) {
-            snap.statusColor = 0xFFFF1744; // Hot / Severe Red
-        } else if (thermalIndex >= 1 || batteryTempTenths >= 390) {
-            snap.statusColor = 0xFFFFB74D; // Warm Orange
+        GameFpsInfo gameInfo = readSurfaceFlingerGameFps();
+        boolean isGameActive = gameInfo.isActive && gameInfo.fps > 0;
+        int activeFps = isGameActive ? gameInfo.fps : (currentUiFps > 0 ? currentUiFps : (int) Math.round(hz > 0 ? hz : 120));
+        String fpsText = Integer.toString(activeFps);
+        String fpsMetricLabel = isGameActive ? "GAME FPS   " : "UI FPS     ";
+        String displayHz = hz > 0 ? String.format(Locale.US, "%.1f Hz", hz) : "120.0 Hz";
+
+        float cpuT = gameInfo.cpuTemp;
+        float gpuT = gameInfo.gpuTemp;
+        snap.cpuTempC = cpuT;
+        snap.gpuTempC = gpuT;
+
+        String cpuTemp = Float.isFinite(cpuT) && cpuT > 0
+                ? String.format(Locale.US, "%.1f °C", cpuT) : "N/A";
+        String gpuTemp = Float.isFinite(gpuT) && gpuT > 0
+                ? String.format(Locale.US, "%.1f °C", gpuT) : "N/A";
+        if (gameInfo.isActive) lastActiveGame = gameInfo.game;
+
+        // Feature 1: Multi-Zone Predictive Thermal Guardian & Early Throttle Alert
+        // MT6878 Dimensity 7300 throttling thresholds:
+        // CPU/GPU 70.0°C - 74.9°C: Early throttle danger zone (scheduler begins stepping down clocks)
+        // CPU/GPU >= 75.0°C: Active critical throttling
+        // Battery >= 43.0°C: Chassis overheat
+        boolean isCpuEarlyRisk = (Float.isFinite(cpuT) && cpuT >= 70.0f);
+        boolean isGpuEarlyRisk = (Float.isFinite(gpuT) && gpuT >= 70.0f);
+        boolean isCpuCritical = (Float.isFinite(cpuT) && cpuT >= 75.0f);
+        boolean isGpuCritical = (Float.isFinite(gpuT) && gpuT >= 75.0f);
+        boolean isBattOverheat = (batteryTempTenths >= 430);
+        boolean isBattWarm = (batteryTempTenths >= 400);
+
+        snap.isThermalOverheat = (isCpuCritical || isGpuCritical || isBattOverheat || thermalIndex >= 4);
+        snap.isEarlyThrottleRisk = (isCpuEarlyRisk || isGpuEarlyRisk || isBattWarm || (thermalIndex >= 2 && thermalIndex < 4));
+
+        if (snap.isThermalOverheat) {
+            snap.statusColor = 0xFFFF1744; // Severe Red
+            if (isCpuCritical) {
+                snap.throttleWarningMsg = String.format(Locale.US, "[CRITICAL THROTTLE] CPU %.1f°C • Tap [FSR]", cpuT);
+            } else if (isGpuCritical) {
+                snap.throttleWarningMsg = String.format(Locale.US, "[CRITICAL THROTTLE] GPU %.1f°C • Tap [FSR]", gpuT);
+            } else if (isBattOverheat) {
+                snap.throttleWarningMsg = String.format(Locale.US, "[CHASSIS OVERHEAT] %.1f°C", tempC);
+            } else {
+                snap.throttleWarningMsg = "[CRITICAL THERMAL THROTTLE]";
+            }
+        } else if (snap.isEarlyThrottleRisk) {
+            snap.statusColor = 0xFFFF9100; // Early Throttle Risk Warning (Amber)
+            if (isCpuEarlyRisk) {
+                snap.throttleWarningMsg = String.format(Locale.US, "[THROTTLE RISK] CPU %.1f°C • Tap [FSR] to cool", cpuT);
+            } else if (isGpuEarlyRisk) {
+                snap.throttleWarningMsg = String.format(Locale.US, "[THROTTLE RISK] GPU %.1f°C • Tap [FSR] to cool", gpuT);
+            } else if (isBattWarm) {
+                snap.throttleWarningMsg = String.format(Locale.US, "[WARM CHASSIS] %.1f°C", tempC);
+            } else {
+                snap.throttleWarningMsg = "[THERMAL ELEVATED]";
+            }
         } else {
             snap.statusColor = 0xFF00E676; // Cool Green
+            snap.throttleWarningMsg = null;
         }
-
-        GameFpsInfo gameInfo = readSurfaceFlingerGameFps();
-        int activeFps = gameInfo.isActive ? gameInfo.fps : -1;
-        String fpsText = activeFps >= 0 ? Integer.toString(activeFps) : "N/A";
-        String displayHz = hz > 0 ? String.format(Locale.US, "%.1f Hz", hz) : "N/A";
-        String cpuTemp = gameInfo.isActive && Float.isFinite(gameInfo.cpuTemp) && gameInfo.cpuTemp > 0
-                ? String.format(Locale.US, "%.1f °C", gameInfo.cpuTemp) : "N/A";
-        String gpuTemp = gameInfo.isActive && Float.isFinite(gameInfo.gpuTemp) && gameInfo.gpuTemp > 0
-                ? String.format(Locale.US, "%.1f °C", gameInfo.gpuTemp) : "N/A";
-        if (gameInfo.isActive) lastActiveGame = gameInfo.game;
 
         // Query extended engine metrics for 1% Low and Power wattage
         com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.LiveMetrics engineMetrics =
@@ -1075,7 +1498,7 @@ public class OverlayService extends Service {
         String onePctLowText = onePctLowFps > 0 ? onePctLowFps + " FPS" : "N/A";
         String powerText = powerWatts > 0f ? String.format(Locale.US, "%.2f W", powerWatts) : "";
 
-        String fpsHeader = "GAME FPS   " + fpsText + (onePctLowFps > 0 ? " (1% LOW: " + onePctLowText + ")" : "")
+        String fpsHeader = fpsMetricLabel + fpsText + (onePctLowFps > 0 && isGameActive ? " (1% LOW: " + onePctLowText + ")" : "")
                 + "\nDISPLAY    " + displayHz + "\n";
         String gpu = gameInfo.isActive ? gameInfo.gpuLoad : "N/A";
         if (gameInfo.isActive && !"N/A".equals(gameInfo.cpuLoad)) cpu = gameInfo.cpuLoad;
@@ -1127,6 +1550,9 @@ public class OverlayService extends Service {
         String gpuModel = getGpuModelName();
         String thermalLine = "CPU " + cpuTemp + "   GPU " + gpuTemp + " · BATT " + tempText + " (" + thermal + ")";
         String powerLine = !powerText.isEmpty() ? "POWER      " + powerText + "\n" : "";
+        String guardianLine = snap.throttleWarningMsg != null
+                ? "GUARDIAN   " + snap.throttleWarningMsg + "\n"
+                : "";
 
         snap.fullText = fpsHeader + "GPU LOAD   " + gpu + "\n"
                 + String.format(Locale.US,
@@ -1134,10 +1560,11 @@ public class OverlayService extends Service {
                 + "RAM USED   %d / %d MB (%d%%)\n"
                 + "BATTERY    %s\n"
                 + "%s"
+                + "%s"
                 + "DNS TCP   %s\n"
                 + "THERMAL    %s\n"
                 + "GPU CHIP   %s",
-                cpu, usedMb, totalMb, ramPct, battDetails.toString(), powerLine, pingText, thermalLine, gpuModel);
+                cpu, usedMb, totalMb, ramPct, battDetails.toString(), powerLine, guardianLine, pingText, thermalLine, gpuModel);
 
         return snap;
     }
@@ -1192,8 +1619,9 @@ public class OverlayService extends Service {
     }
 
     private void updateOverlayVisibility() {
-        boolean dashboardOpen = ((DashboardApplication) getApplication()).dashboardVisible();
-        overlay.setVisibility(dashboardOpen ? View.INVISIBLE : View.VISIBLE);
+        if (overlay != null) {
+            overlay.setVisibility(View.VISIBLE);
+        }
     }
 
     private static class GameFpsInfo {
@@ -1212,7 +1640,7 @@ public class OverlayService extends Service {
             com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine engine =
                     com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(this);
             com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.LiveMetrics m = engine.sampleMetrics();
-            if (m != null && m.isValid()) {
+            if (m != null) {
                 if (m.fps > 0) info.fps = m.fps;
                 if (m.cpuTempC > 0) info.cpuTemp = m.cpuTempC;
                 if (m.gpuTempC > 0) info.gpuTemp = m.gpuTempC;
@@ -1220,13 +1648,23 @@ public class OverlayService extends Service {
                 if (m.gpuLoadPct >= 0 && m.gpuLoadPct <= 100) info.gpuLoad = m.gpuLoadPct + "%";
                 if (m.activeGamePkg != null && !m.activeGamePkg.isEmpty()) {
                     info.game = cleanGameName(m.activeGamePkg);
+                    int slash = m.activeGamePkg.indexOf('/');
+                    lastActivePkg = slash > 0 ? m.activeGamePkg.substring(0, slash) : m.activeGamePkg;
                 }
-                info.isActive = true;
+                info.isActive = (m.fps > 0 || isKnownGame(m.activeGamePkg));
                 return info;
             }
         } catch (Throwable ignored) {}
 
         return info;
+    }
+
+    private boolean isKnownGame(String pkg) {
+        if (pkg == null) return false;
+        String lower = pkg.toLowerCase(Locale.US);
+        return lower.contains("callofduty") || lower.contains("dfm") || lower.contains("gst")
+                || lower.contains("mobile.legends") || lower.contains("ffi") || lower.contains("limelight")
+                || lower.contains("minecraft") || lower.contains("pubg") || lower.contains("freefire");
     }
 
     private String cleanGameName(String pkgOrActivity) {
@@ -1277,9 +1715,24 @@ public class OverlayService extends Service {
     }
 
     private String readCpuLoad() {
+        String line = null;
         try (BufferedReader br = new BufferedReader(new FileReader("/proc/stat"))) {
-            String line = br.readLine();
-            if (line != null && line.startsWith("cpu ")) {
+            line = br.readLine();
+        } catch (Exception ignored) {}
+
+        if (line == null || !line.startsWith("cpu ")) {
+            try {
+                com.rk.lavadashboard.telemetry.privilege.PrivilegeManager pm =
+                        com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.getInstance(this);
+                if (pm.isElevated()) {
+                    String raw = pm.executeShellCommand("head -n 1 /proc/stat");
+                    if (raw != null && raw.startsWith("cpu ")) line = raw.trim();
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (line != null && line.startsWith("cpu ")) {
+            try {
                 String[] p = line.trim().split("\\s+");
                 long total = 0;
                 for (int i = 1; i < Math.min(p.length, 9); i++) total += Long.parseLong(p[i]);
@@ -1297,8 +1750,8 @@ public class OverlayService extends Service {
                     int pct = (int) Math.round(100.0 * (dt - di) / dt);
                     return Math.max(0, Math.min(100, pct)) + "%";
                 }
-            }
-        } catch (Exception ignored) {}
+            } catch (Exception ignored) {}
+        }
         return "N/A";
     }
 
@@ -1317,15 +1770,24 @@ public class OverlayService extends Service {
                 windowManager.removeView(overlay);
             } catch (Exception ignored) {}
             overlay = null;
+            panel = null;
+            edgeHandleView = null;
+            edgeHandleChevron = null;
+            edgeHandleFpsText = null;
+            edgeHandleStatusDot = null;
             metricsView = null;
             headerText = null;
             statusDot = null;
             footerControls = null;
             btnMode = null;
+            btnFsr = null;
+            btnFpsgo = null;
             btnAim = null;
             btnNotes = null;
             btnWeb = null;
             btnDnd = null;
+            btnSteps = null;
+            btnDpi = null;
             btnBench = null;
             btnSnap = null;
             btnBoost = null;
@@ -1337,6 +1799,7 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         activeInstance = null;
+        stopChoreographer();
         try {
             com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(this).release();
         } catch (Exception ignored) {}

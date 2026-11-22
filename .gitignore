@@ -44,3 +44,12 @@ build/
 # Keystore (sensitive - never commit)
 *.keystore
 *.jks
+
+# Test captures and logs
+tools/captures/
+*.png
+*.xml
+*.tmp
+LavaGamingDashboard_*.zip
+.artifacts/
+.gemini/

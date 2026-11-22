@@ -3,6 +3,7 @@ package com.rk.lavadashboard;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -18,13 +20,22 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.rk.lavadashboard.audio.EsportsAudioEngine;
+import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.ui.Cyber3DIconView;
+import com.rk.lavadashboard.ui.DisplayColorManager;
+import com.rk.lavadashboard.ui.GameTurboLaunchOverlay;
+import com.rk.lavadashboard.ui.ThemeManager;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -61,6 +72,8 @@ public class MainActivity extends Activity {
     private TextView badgePerfMode;
     private TextView badgeTabletFov;
     private TextView badgeTouchBoost;
+    private TextView badgeDownscale;
+    private TextView badgeFpsgo;
 
     // Hardware Thermals Badges
     private TextView badgeThermalCpu;
@@ -90,6 +103,9 @@ public class MainActivity extends Activity {
     private Button btnToggleBrowser;
     private Button btnTabletFov;
     private Button btnTouchBoost;
+    private Button btnToggleDownscale;
+    private Button btnSelectDownscaleLevel;
+    private Button btnToggleFpsgo;
     private Button btnViewBenchmark;
 
     // Network Booster Badges & Buttons
@@ -108,6 +124,14 @@ public class MainActivity extends Activity {
 
     private LinearLayout gamesContainer;
 
+    // RedMagic Game Space UI Components
+    private RedMagicCarouselView redMagicCarouselView;
+    private RedMagicReactorView redMagicReactorView;
+    private RedMagicBottomBar redMagicBottomBar;
+    private ScrollView superBaseScrollView;
+    private boolean isCarouselModeActive = true;
+    private boolean isLobbyModeActive = true;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -119,7 +143,7 @@ public class MainActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xFF080C1E);
+        scroll.setBackgroundColor(ThemeManager.getBackgroundColor(this));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -201,8 +225,7 @@ public class MainActivity extends Activity {
 
         // Game telemetry & Privilege Broker Status Card
         engineStatusCard = createCard(0xFF101728, 0xFF00E5FF, dp(1.5f));
-        TextView engineTitle = createSectionTitle("Game telemetry");
-        engineStatusCard.addView(engineTitle);
+        engineStatusCard.addView(createSectionHeader("GAME TELEMETRY HUB", Cyber3DIconView.TYPE_BENCHMARK, 0xFF00E5FF, 0xFF00E676));
 
         TextView engineSubtitle = new TextView(this);
         engineSubtitle.setText("Measure game FPS, processor load and temperatures. Available readings depend on device access.");
@@ -221,9 +244,8 @@ public class MainActivity extends Activity {
         engineStatusCard.setOnClickListener(v -> showPrivilegeActivationDialog());
 
         // Hardware Performance Modes Card
-        LinearLayout perfCard = createCard(0xFF101728, 0xFFFF1744, dp(1.5f));
-        TextView perfTitle = createSectionTitle("Performance profiles");
-        perfCard.addView(perfTitle);
+        LinearLayout perfCard = createCard(0xFF101728, 0xFFFF3D00, dp(1.5f));
+        perfCard.addView(createSectionHeader("HARDWARE PERFORMANCE PROFILES", Cyber3DIconView.TYPE_REACTOR_TURBO, 0xFFFF3D00, 0xFFFF6E40));
 
         badgePerfMode = createStatusRow(perfCard, "Active Hardware Profile");
 
@@ -265,8 +287,7 @@ public class MainActivity extends Activity {
 
         // Hardware Thermals & Cooling Status Card
         LinearLayout thermalCard = createCard(0xFF101728, 0xFFFF9100, dp(1.5f));
-        TextView thermalTitle = createSectionTitle("Hardware thermals & cooling");
-        thermalCard.addView(thermalTitle);
+        thermalCard.addView(createSectionHeader("HARDWARE THERMALS & COOLING", Cyber3DIconView.TYPE_REACTOR_TURBO, 0xFF00E5FF, 0xFF00E676));
 
         TextView thermalSub = new TextView(this);
         thermalSub.setText("Live temperature sensors for Dimensity 7300 CPU, Mali GPU, Battery & System Casing.");
@@ -287,10 +308,9 @@ public class MainActivity extends Activity {
         });
         thermalCard.addView(btnViewThermalGraphs, buttonLayoutParams());
 
-        // My Games & Auto-Launch Card
+        // My Games & Auto-Launch Card (Internal container preserved, excluded from Super Base tabs)
         LinearLayout myGamesCard = createCard(0xFF101728, 0xFF00E676, dp(1.5f));
-        TextView gamesTitle = createSectionTitle("Game library");
-        myGamesCard.addView(gamesTitle);
+        myGamesCard.addView(createSectionHeader("GAME LOBBY CATALOG", Cyber3DIconView.TYPE_THEME, 0xFFFF3D00, 0xFF00E5FF));
 
         TextView gamesSubtitle = new TextView(this);
         gamesSubtitle.setText("Choose a game to launch or manage its overlay.");
@@ -303,38 +323,56 @@ public class MainActivity extends Activity {
         gamesContainer.setOrientation(LinearLayout.VERTICAL);
         myGamesCard.addView(gamesContainer);
 
-        Button btnAddCustomGame = createStyledButton(" ADD ANY INSTALLED GAME / APP", 0xFF172338, 0xFF00E676);
+        Button btnAddCustomGame = createStyledButton("ADD ANY INSTALLED GAME / APP", 0xFF172338, 0xFF00E676);
         btnAddCustomGame.setOnClickListener(v -> showAddGameDialog());
         myGamesCard.addView(btnAddCustomGame, buttonLayoutParams());
 
 
         // Advanced Gaming Suite & Tools Card
-        LinearLayout suiteCard = createCard(0xFF101728, 0xFF00E5FF, dp(1.5f));
-        TextView suiteTitle = createSectionTitle("Game controls");
-        suiteCard.addView(suiteTitle);
+        LinearLayout suiteCard = createCard(0xFF101728, 0xFFFF3D00, dp(1.5f));
+        suiteCard.addView(createSectionHeader("ESPORTS PERFORMANCE TUNING", Cyber3DIconView.TYPE_GAMING_DPI, 0xFFFF3D00, 0xFF80CBC4));
 
         badgeTabletFov = createStatusRow(suiteCard, "Tablet Wide FOV");
         badgeTouchBoost = createStatusRow(suiteCard, "Esports Touch Latency");
+        badgeDownscale = createStatusRow(suiteCard, "FSR Render Downscaler");
+        badgeFpsgo = createStatusRow(suiteCard, "FPSGO Kernel Governor Lock");
 
-        btnTabletFov = createStyledButton("SWITCH TO WIDE TABLET FOV (480 DPI)", 0xFF172338, 0xFF80CBC4);
+        btnTabletFov = createStyledButton("CONFIGURE GAMING DPI & FOV PRESETS", 0xFF172338, 0xFF80CBC4);
         btnTabletFov.setOnClickListener(v -> {
-            PerformanceGovernor.toggleTabletFov(this);
-            updateDashboardState();
+            GamingDpiManager.showDpiSelectionDialog(this);
         });
         suiteCard.addView(btnTabletFov, buttonLayoutParams());
 
-        btnTouchBoost = createStyledButton(" TOGGLE TOUCH BOOSTER (250ms INSTANT TAP)", 0xFF172338, 0xFFFF8A80);
+        btnTouchBoost = createStyledButton("TOGGLE TOUCH BOOSTER (250ms INSTANT TAP)", 0xFF172338, 0xFFFF8A80);
         btnTouchBoost.setOnClickListener(v -> {
             PerformanceGovernor.toggleTouchBoost(this);
             updateDashboardState();
         });
         suiteCard.addView(btnTouchBoost, buttonLayoutParams());
 
-        Button btnRamPurge = createStyledButton(" ONE-TAP SMART RAM PURGE (FREE CACHE)", 0xFF172338, 0xFFFFD54F);
+        btnToggleDownscale = createStyledButton("TOGGLE FSR RENDER DOWNSCALE", 0xFF172338, 0xFF80D8FF);
+        btnToggleDownscale.setOnClickListener(v -> {
+            PerformanceGovernor.toggleRenderDownscale(this, null);
+            updateDashboardState();
+        });
+        suiteCard.addView(btnToggleDownscale, buttonLayoutParams());
+
+        btnSelectDownscaleLevel = createStyledButton("CONFIGURE FSR INTENSITY", 0xFF172338, 0xFF00E5FF);
+        btnSelectDownscaleLevel.setOnClickListener(v -> showDownscaleDialog());
+        suiteCard.addView(btnSelectDownscaleLevel, buttonLayoutParams());
+
+        btnToggleFpsgo = createStyledButton("TOGGLE FPSGO KERNEL GOVERNOR LOCK", 0xFF172338, 0xFF69F0AE);
+        btnToggleFpsgo.setOnClickListener(v -> {
+            PerformanceGovernor.toggleFpsgoLock(this, null);
+            updateDashboardState();
+        });
+        suiteCard.addView(btnToggleFpsgo, buttonLayoutParams());
+
+        Button btnRamPurge = createStyledButton("ONE-TAP SMART RAM PURGE (FREE CACHE)", 0xFF172338, 0xFFFFD54F);
         btnRamPurge.setOnClickListener(v -> PerformanceGovernor.purgeBackgroundRam(this));
         suiteCard.addView(btnRamPurge, buttonLayoutParams());
 
-        Button btnSoundEq = createStyledButton(" SOUND EQUALIZER & FOOTSTEP ENHANCER", 0xFF172338, 0xFFCE93D8);
+        Button btnSoundEq = createStyledButton("SOUND EQUALIZER & FOOTSTEP ENHANCER", 0xFF172338, 0xFFCE93D8);
         btnSoundEq.setOnClickListener(v -> PerformanceGovernor.openAudioEqualizer(this));
         suiteCard.addView(btnSoundEq, buttonLayoutParams());
 
@@ -345,23 +383,22 @@ public class MainActivity extends Activity {
         });
         suiteCard.addView(btnAnalytics, buttonLayoutParams());
 
-        btnViewBenchmark = createStyledButton(" VIEW GAME SESSION REPORT (AVG / MIN / MAX / STABILITY)", 0xFF172338, 0xFFFFB74D);
+        btnViewBenchmark = createStyledButton("VIEW GAME SESSION REPORT (AVG / MIN / MAX / STABILITY)", 0xFF172338, 0xFFFFB74D);
         btnViewBenchmark.setOnClickListener(v -> showLastBenchmarkDialog());
         suiteCard.addView(btnViewBenchmark, buttonLayoutParams());
 
-        Button btnExportHistory = createStyledButton(" EXPORT MATCH HISTORY (CSV & LOG FILE)", 0xFF172338, 0xFF80D8FF);
+        Button btnExportHistory = createStyledButton("EXPORT MATCH HISTORY (CSV & LOG FILE)", 0xFF172338, 0xFF80D8FF);
         btnExportHistory.setOnClickListener(v -> showHistoryDialog());
         suiteCard.addView(btnExportHistory, buttonLayoutParams());
 
-        Button btnClutchSnap = createStyledButton(" INSTANT CLUTCH SCREENSHOT TRIGGER", 0xFF172338, 0xFF40C4FF);
+        Button btnClutchSnap = createStyledButton("INSTANT CLUTCH SCREENSHOT TRIGGER", 0xFF172338, 0xFF40C4FF);
         btnClutchSnap.setOnClickListener(v -> PerformanceGovernor.takeInstantScreenshot(this));
         suiteCard.addView(btnClutchSnap, buttonLayoutParams());
 
 
         // Floating Overlays & In-Game Windows Card
         LinearLayout toolsCard = createCard(0xFF101728, 0xFFE040FB, dp(1.5f));
-        TextView toolsTitle = createSectionTitle("IN-GAME FLOATING OVERLAYS");
-        toolsCard.addView(toolsTitle);
+        toolsCard.addView(createSectionHeader("IN-GAME FLOATING OVERLAYS", Cyber3DIconView.TYPE_DISPLAY_REFRESH, 0xFF00E5FF, 0xFFE040FB));
 
         badgeCrosshair = createStatusRow(toolsCard, "Precision Aim Crosshair");
 
@@ -418,9 +455,8 @@ public class MainActivity extends Activity {
         toolsCard.addView(btnToggleBrowser, buttonLayoutParams());
 
         // Scene-Parity MediaTek Tuner Card (clean-room port of Scene's on-device techniques)
-        LinearLayout sceneCard = createCard(0xFF101728, 0xFF00E5FF, dp(1.5f));
-        TextView sceneTitle = createSectionTitle("SCENE ENGINE — MEDIATEK TUNER");
-        sceneCard.addView(sceneTitle);
+        LinearLayout sceneCard = createCard(0xFF101728, 0xFFFFB800, dp(1.5f));
+        sceneCard.addView(createSectionHeader("SCENE ENGINE — MEDIATEK TUNER", Cyber3DIconView.TYPE_REACTOR_TURBO, 0xFFFFB800, 0xFFFF3D00));
 
         TextView sceneSub = new TextView(this);
         sceneSub.setText("PPM power policies, GED graphics boost, GPU frequency lock, sched_boost / EAS, zRAM & memory compaction, app freezer, FSTRIM and charge-current limits — reproduced from Scene's on-device techniques.");
@@ -437,8 +473,7 @@ public class MainActivity extends Activity {
 
         // Esports Network Booster & Ultra-Low Ping Latency Accelerator Card
         LinearLayout netCard = createCard(0xFF101728, 0xFF00E5FF, dp(1.5f));
-        TextView netTitle = createSectionTitle("ESPORTS NETWORK & PING ACCELERATOR");
-        netCard.addView(netTitle);
+        netCard.addView(createSectionHeader("ESPORTS NETWORK & PING ACCELERATOR", Cyber3DIconView.TYPE_NETWORK_PING, 0xFF00E5FF, 0xFF00E676));
 
         TextView netSub = new TextView(this);
         netSub.setText("Locks high-performance Wi-Fi packets (WIFI_MODE_FULL_LOW_LATENCY), suppresses Wi-Fi scan packet throttle, keeps mobile data link warm for seamless failover, and activates ultra-fast gaming DNS for lowest ping & peak download speeds.");
@@ -470,9 +505,8 @@ public class MainActivity extends Activity {
 
 
         // Esports Notification Shield (Game DND) Card
-        LinearLayout notifShieldCard = createCard(0xFF101728, 0xFFE040FB, dp(1.5f));
-        TextView notifTitle = createSectionTitle("ESPORTS NOTIFICATION SHIELD (GAME DND)");
-        notifShieldCard.addView(notifTitle);
+        LinearLayout notifShieldCard = createCard(0xFF101728, 0xFF00E676, dp(1.5f));
+        notifShieldCard.addView(createSectionHeader("ESPORTS NOTIFICATION SHIELD (GAME DND)", Cyber3DIconView.TYPE_SHIELD_DND, 0xFF00E676, 0xFF00E5FF));
 
         TextView notifSub = new TextView(this);
         notifSub.setText("Silences notification heads-up banners, alerts and chimes while you are gaming so you never get interrupted during clutch matches! Select which apps to block.");
@@ -531,8 +565,7 @@ public class MainActivity extends Activity {
 
         // Permissions & System Readiness Checklist Card
         LinearLayout permCard = createCard(0xFF101728, 0xFF233042, dp(1));
-        TextView permTitle = createSectionTitle("Device access");
-        permCard.addView(permTitle);
+        permCard.addView(createSectionHeader("DEVICE ACCESS & PERMISSIONS", Cyber3DIconView.TYPE_SHIELD_DND, 0xFF00E5FF, 0xFF80CBC4));
 
         badgeOverlay = createStatusRow(permCard, "1. Floating Overlay Permission");
         badgeNotif = createStatusRow(permCard, "2. Foreground Notification (Android 13+)");
@@ -543,8 +576,7 @@ public class MainActivity extends Activity {
 
         // Permission Action Buttons Card
         LinearLayout actionsCard = createCard(0xFF101728, 0xFF233042, dp(1));
-        TextView actTitle = createSectionTitle("SETUP & PERMISSION CONTROLS");
-        actionsCard.addView(actTitle);
+        actionsCard.addView(createSectionHeader("SETUP & SYSTEM CONTROLS", Cyber3DIconView.TYPE_REACTOR_TURBO, 0xFFFF3D00, 0xFFFF9100));
 
         btnGrantNotifAccess = createStyledButton("Grant Notification Shield Access (Game DND)", 0xFF172338, 0xFFE040FB);
         btnGrantNotifAccess.setOnClickListener(v -> {
@@ -604,8 +636,7 @@ public class MainActivity extends Activity {
 
         // Launch & Live HUD Controls Card
         LinearLayout hudCard = createCard(0xFF101728, 0xFF00E676, dp(1.5f));
-        TextView hudTitle = createSectionTitle("Gaming HUD");
-        hudCard.addView(hudTitle);
+        hudCard.addView(createSectionHeader("GAMING HUD CONTROLS", Cyber3DIconView.TYPE_DISPLAY_REFRESH, 0xFF00E676, 0xFF00E5FF));
 
         btnToggleService = createStyledButton("START GAME TURBO OVERLAY", 0xFF00C853, 0xFFFFFFFF);
         btnToggleService.setOnClickListener(v -> {
@@ -695,41 +726,163 @@ public class MainActivity extends Activity {
 
         footerCard.addView(footerLegalBar);
 
+        // Adaptive Theme & Display Calibration Card
+        LinearLayout themeCard = createCard(0xFF101728, 0xFFFF3D00, dp(1.5f));
+        themeCard.addView(createSectionHeader("THEME & DISPLAY CALIBRATION", Cyber3DIconView.TYPE_COLOR_PALETTE, 0xFFFF3D00, 0xFFE040FB));
+
+        TextView themeSubtitle = new TextView(this);
+        themeSubtitle.setText("Customize dashboard palette with Dynamic Material You or OLED stealth dark, and calibrate display saturation to natural sRGB.");
+        themeSubtitle.setTextColor(0xFF90A4AE);
+        themeSubtitle.setTextSize(12);
+        themeSubtitle.setPadding(0, 0, 0, dp(10));
+        themeCard.addView(themeSubtitle);
+
+        Button btnChooseTheme = createStyledButton("SELECT APP THEME & DYNAMIC ACCENT", 0xFF172338, 0xFFE040FB);
+        btnChooseTheme.setOnClickListener(v -> ThemeManager.showThemeSelectionDialog(this, () -> recreate()));
+        themeCard.addView(btnChooseTheme, buttonLayoutParams());
+
+        Button btnChooseColor = createStyledButton("DISPLAY SATURATION & NATURAL CALIBRATION", 0xFF172338, 0xFFFF3D00);
+        btnChooseColor.setOnClickListener(v -> DisplayColorManager.showDisplayColorDialog(this, this::updateDashboardState));
+        themeCard.addView(btnChooseColor, buttonLayoutParams());
+
+        Button btnAudioEngine = createStyledButton("3D ESPORTS AUDIO & FOOTSTEP ENGINE", 0xFF172338, 0xFF00E5FF);
+        btnAudioEngine.setOnClickListener(v -> EsportsAudioEngine.showAudioEngineDialog(this));
+        themeCard.addView(btnAudioEngine, buttonLayoutParams());
 
         root.addView(headerCard, cardLayoutParams());
         headerCard.removeView(legalBar);
         headerCard.removeView(subtitle);
-        root.addView(engineStatusCard, cardLayoutParams());
+
         LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setPadding(0, dp(4), 0, dp(10));
         root.addView(nav, cardLayoutParams());
-        View[][] pages = {{myGamesCard, hudCard}, {perfCard, thermalCard, netCard, suiteCard, toolsCard, sceneCard, notifShieldCard},
-                {permCard, actionsCard, footerCard}};
-        for (View[] page : pages) for (View card : page) root.addView(card, cardLayoutParams());
-        String[] labels = {"Play", "Tools", "Setup"};
-        for (int i = 0; i < pages.length; i++) {
+
+        // Super Base Pages (Excluding redundant game lobby card)
+        View[][] pages = {
+                {engineStatusCard, perfCard, thermalCard, netCard, suiteCard},
+                {hudCard, toolsCard, sceneCard, notifShieldCard, themeCard},
+                {permCard, actionsCard, footerCard}
+        };
+        for (View[] page : pages) {
+            for (View card : page) root.addView(card, cardLayoutParams());
+        }
+
+        String[] labels = {"PERFORMANCE", "GAMING TOOLS", "SETUP & ACCESS"};
+        final TextView[] tabButtons = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            Button tab = createStyledButton(labels[i], 0, Color.WHITE);
-            nav.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView tab = new TextView(this);
+            tabButtons[i] = tab;
+            tab.setText(labels[i]);
+            tab.setGravity(Gravity.CENTER);
+            tab.setTextSize(9.5f);
+            tab.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tab.setPadding(dp(4), dp(8), dp(4), dp(8));
+            tab.setClickable(true);
+            tab.setFocusable(true);
+
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+            tlp.setMargins(dp(3), 0, dp(3), 0);
+            nav.addView(tab, tlp);
+
             tab.setOnClickListener(v -> {
-                for (int j = 0; j < pages.length; j++) {
-                    boolean active = index == j;
-                    nav.getChildAt(j).setSelected(active);
-                    ((Button) nav.getChildAt(j)).setTextColor(active ? 0xFF80E6C0 : 0xFFB8C5CB);
+                for (int j = 0; j < labels.length; j++) {
+                    boolean active = (index == j);
+                    TextView btn = tabButtons[j];
+                    btn.setSelected(active);
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp(12));
+                    if (active) {
+                        bg.setColor(0xFF221526);
+                        bg.setStroke(dp(1.2f), 0xFFFF3D00);
+                        btn.setTextColor(0xFFFF6E40);
+                    } else {
+                        bg.setColor(0xFF131A26);
+                        bg.setStroke(dp(1), 0xFF233042);
+                        btn.setTextColor(0xFF8898A6);
+                    }
+                    btn.setBackground(bg);
                     for (View card : pages[j]) {
-                        card.animate().cancel();
                         card.setVisibility(active ? View.VISIBLE : View.GONE);
-                        if (active && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                            card.setAlpha(0.65f);
-                            card.animate().alpha(1f).setDuration(160).start();
-                        }
+                        if (active) card.setAlpha(1f);
                     }
                 }
                 scroll.scrollTo(0, 0);
             });
         }
-        nav.getChildAt(0).performClick();
-        scroll.setFitsSystemWindows(true);
-        setContentView(scroll);
+        tabButtons[0].performClick();
+
+        superBaseScrollView = scroll;
+        superBaseScrollView.setVisibility(View.GONE);
+        // Extra padding at bottom of Super Base so the floating capsule bar never covers buttons
+        root.setPadding(dp(18), dp(18), dp(18), dp(96));
+
+        // Master RedMagic Game Space Frame
+        FrameLayout mainContainer = new FrameLayout(this);
+        mainContainer.setBackgroundColor(ThemeManager.getBackgroundColor(this)); // Stealth obsidian or dynamic theme
+        mainContainer.setFitsSystemWindows(true);
+
+        // Content Viewport (Holds Carousel Mode A, Reactor Mode B, and Super Base Mode C)
+        FrameLayout contentFrame = new FrameLayout(this);
+        FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        );
+        contentLp.setMargins(0, dp(44), 0, dp(112));
+        mainContainer.addView(contentFrame, contentLp);
+
+        // 1. Super Base Tools Suite
+        contentFrame.addView(superBaseScrollView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        // 2. Mode A: 3D Parallax Cover Flow Carousel View (Image 1)
+        redMagicCarouselView = new RedMagicCarouselView(this);
+        contentFrame.addView(redMagicCarouselView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        // 3. Mode B: Central Reactor Dial HUD View (Image 2)
+        redMagicReactorView = new RedMagicReactorView(this);
+        redMagicReactorView.setVisibility(View.GONE);
+        contentFrame.addView(redMagicReactorView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        // 4. RedMagic Top Header Bar
+        View topHeader = createRedMagicHeader();
+        FrameLayout.LayoutParams headerLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP
+        );
+        mainContainer.addView(topHeader, headerLp);
+
+        // 5. RedMagic Floating Bottom Capsule Bar
+        redMagicBottomBar = new RedMagicBottomBar(this);
+        FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+        );
+        bottomLp.setMargins(dp(12), 0, dp(12), dp(8));
+        mainContainer.addView(redMagicBottomBar, bottomLp);
+
+        // Dynamically compute exact bottom clearance to prevent any viewport overlapping
+        redMagicBottomBar.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int barHeight = bottom - top;
+            if (barHeight > 0) {
+                int desiredBottomMargin = barHeight + dp(14);
+                int headerH = topHeader.getHeight() > 0 ? topHeader.getHeight() : dp(44);
+                if (contentLp.bottomMargin != desiredBottomMargin || contentLp.topMargin != headerH) {
+                    contentLp.topMargin = headerH;
+                    contentLp.bottomMargin = desiredBottomMargin;
+                    contentFrame.setLayoutParams(contentLp);
+                }
+            }
+        });
+
+        setupRedMagicListeners();
+        setContentView(mainContainer);
+
+        refreshRedMagicGames();
     }
 
     private void initAutoGamesDefaults() {
@@ -883,8 +1036,9 @@ public class MainActivity extends Activity {
             lpToggle.setMargins(0, 0, dp(4), 0);
             btnRow.addView(btnToggleAuto, lpToggle);
 
-            Button btnLaunchNow = createStyledButton("Launch with Turbo", 0xFF880E4F, 0xFFFF5252);
-            btnLaunchNow.setTextSize(11);
+            Button btnLaunchNow = createStyledButton("Play", 0xFF8B0000, 0xFFFFFFFF);
+            btnLaunchNow.setTextSize(12);
+            btnLaunchNow.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             btnLaunchNow.setOnClickListener(v -> PerformanceGovernor.launchGameWithTurbo(this, fPkg));
             LinearLayout.LayoutParams lpLaunch = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
             lpLaunch.setMargins(dp(4), 0, 0, 0);
@@ -933,6 +1087,285 @@ public class MainActivity extends Activity {
             }
 
             gamesContainer.addView(itemCard);
+        }
+        refreshRedMagicGames();
+    }
+
+    private View createRedMagicHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(12), dp(8), dp(12), dp(8));
+        header.setBackgroundColor(0xCC06080D);
+
+        // Left: LAVA Logo Typography
+        TextView logoTv = new TextView(this);
+        logoTv.setText("LAVA");
+        logoTv.setTextColor(Color.WHITE);
+        logoTv.setTextSize(16f);
+        logoTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        logoTv.setLetterSpacing(0.12f);
+        header.addView(logoTv);
+
+        TextView tagTv = new TextView(this);
+        tagTv.setText(" // TURBO");
+        tagTv.setTextColor(0xFFFF3D00);
+        tagTv.setTextSize(10f);
+        tagTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tagTv.setPadding(dp(2), 0, 0, 0);
+        header.addView(tagTv);
+
+        // 120Hz Ultra Smooth Badge
+        TextView hzBadge = new TextView(this);
+        hzBadge.setText("120Hz");
+        hzBadge.setTextColor(0xFF00E5FF);
+        hzBadge.setTextSize(9f);
+        hzBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hzBadge.setPadding(dp(5), dp(1.5f), dp(5), dp(1.5f));
+        GradientDrawable hzBg = new GradientDrawable();
+        hzBg.setColor(0x3300E5FF);
+        hzBg.setCornerRadius(dp(6));
+        hzBg.setStroke(dp(1), 0xFF00E5FF);
+        hzBadge.setBackground(hzBg);
+        LinearLayout.LayoutParams hzLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hzLp.setMargins(dp(6), 0, 0, 0);
+        header.addView(hzBadge, hzLp);
+
+        View spacer = new View(this);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1.0f));
+
+        // Battery level readout
+        TextView tvBattery = new TextView(this);
+        try {
+            android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(BATTERY_SERVICE);
+            int batLevel = bm != null ? bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) : 85;
+            tvBattery.setText(batLevel + "%");
+        } catch (Throwable t) {
+            tvBattery.setText("100%");
+        }
+        tvBattery.setTextColor(0xFFCFD8DC);
+        tvBattery.setTextSize(10.5f);
+        tvBattery.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvBattery.setPadding(dp(4), 0, dp(6), 0);
+        header.addView(tvBattery);
+
+        // Grid View Switch Icon [::] (switches between Carousel and Reactor)
+        Button btnGridSwitch = new Button(this);
+        btnGridSwitch.setText("[::]");
+        btnGridSwitch.setTextColor(0xFFFF3D00);
+        btnGridSwitch.setTextSize(10f);
+        btnGridSwitch.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable gridBg = new GradientDrawable();
+        gridBg.setColor(0xDD172033);
+        gridBg.setCornerRadius(dp(8));
+        gridBg.setStroke(dp(1), 0xFFFF3D00);
+        btnGridSwitch.setBackground(gridBg);
+        LinearLayout.LayoutParams gsLp = new LinearLayout.LayoutParams(dp(36), dp(30));
+        gsLp.setMargins(0, 0, dp(6), 0);
+        btnGridSwitch.setOnClickListener(v -> {
+            com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            toggleGameSpaceViewMode();
+        });
+        header.addView(btnGridSwitch, gsLp);
+
+        // Theme Switcher 3D Vector Icon Button
+        Cyber3DIconView iconTheme = new Cyber3DIconView(this, Cyber3DIconView.TYPE_THEME, 0xFFFF3D00, 0xFFFF9100);
+        LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        thLp.setMargins(0, 0, dp(2), 0);
+        iconTheme.setOnClickListener(v -> {
+            com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            ThemeManager.showThemeSelectionDialog(this, () -> recreate());
+        });
+        header.addView(iconTheme, thLp);
+
+        return header;
+    }
+
+    private void setupRedMagicListeners() {
+        redMagicBottomBar.setOnActionListener(new RedMagicBottomBar.OnBottomBarActionListener() {
+            @Override
+            public void onTabSelected(boolean isGameLobby) {
+                setGameSpaceMode(isGameLobby);
+            }
+
+            @Override
+            public void onToggleCoolingFan() {
+                int nextMode = (PerformanceGovernor.currentMode == PerformanceGovernor.MODE_TURBO)
+                        ? PerformanceGovernor.MODE_BALANCED : PerformanceGovernor.MODE_TURBO;
+                PerformanceGovernor.setMode(MainActivity.this, nextMode);
+                redMagicBottomBar.setCoolingFanActive(nextMode == PerformanceGovernor.MODE_TURBO);
+                updateDashboardState();
+            }
+
+            @Override
+            public void onToggleRainbowRibbon() {
+                DisplayColorManager.showDisplayColorDialog(MainActivity.this, () -> updateDashboardState());
+            }
+
+            @Override
+            public void onToggleShieldNotification() {
+                boolean enabled = NotificationBlockerHelper.toggleBlocker(MainActivity.this);
+                redMagicBottomBar.setShieldActive(enabled);
+                updateDashboardState();
+                Toast.makeText(MainActivity.this,
+                        enabled ? "Gaming Shield: ACTIVE" : "Gaming Shield: OFF", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void onToggleBlockCalls() {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null && Build.VERSION.SDK_INT >= 24 && nm.isNotificationPolicyAccessGranted()) {
+                    int curr = nm.getCurrentInterruptionFilter();
+                    boolean mute = (curr == NotificationManager.INTERRUPTION_FILTER_ALL);
+                    nm.setInterruptionFilter(mute ? NotificationManager.INTERRUPTION_FILTER_PRIORITY : NotificationManager.INTERRUPTION_FILTER_ALL);
+                    Toast.makeText(MainActivity.this, mute ? "Calls & Alerts Muted during Game" : "Calls Restored", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Grant DND permission to mute calls", Toast.LENGTH_SHORT).show();
+                }
+            }
+
+            @Override
+            public void onToggleViewMode() {
+                toggleGameSpaceViewMode();
+            }
+
+            @Override
+            public void onOpenAudioEq() {
+                EsportsAudioEngine.showAudioEngineDialog(MainActivity.this);
+            }
+
+            @Override
+            public void onToggleTabletFov() {
+                GamingDpiManager.showDpiSelectionDialog(MainActivity.this);
+            }
+
+            @Override
+            public void onOpenThemeSelector() {
+                ThemeManager.showThemeSelectionDialog(MainActivity.this, () -> recreate());
+            }
+
+            @Override
+            public void onOpenDisplayColorSelector() {
+                DisplayColorManager.showDisplayColorDialog(MainActivity.this, () -> updateDashboardState());
+            }
+        });
+
+        redMagicCarouselView.setOnCarouselActionListener(new RedMagicCarouselView.OnCarouselActionListener() {
+            @Override
+            public void onGameLaunch(RedMagicGameModel game) {
+                if (game != null && game.packageName != null) {
+                    GameTurboLaunchOverlay.launchGameWithOverdrive(MainActivity.this, game.packageName, game.title, game.icon);
+                }
+            }
+
+            @Override
+            public void onGameConfigure(RedMagicGameModel game) {
+                if (game != null && game.packageName != null) {
+                    com.rk.lavadashboard.haptics.HapticEngine.getInstance(MainActivity.this).click();
+                    Intent intent = new Intent(MainActivity.this, com.rk.lavadashboard.gameprofile.GameProfileActivity.class);
+                    intent.putExtra("package_name", game.packageName);
+                    intent.putExtra("game_title", game.title);
+                    startActivity(intent);
+                }
+            }
+
+            @Override
+            public void onAddGameRequested() {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(MainActivity.this).click();
+                showAddGameDialog();
+            }
+        });
+
+        redMagicReactorView.setOnReactorActionListener(new RedMagicReactorView.OnReactorActionListener() {
+            @Override
+            public void onGameLaunch(RedMagicGameModel game) {
+                if (game != null && game.packageName != null) {
+                    com.rk.lavadashboard.haptics.HapticEngine.getInstance(MainActivity.this).heavyClick();
+                    GameTurboLaunchOverlay.launchGameWithOverdrive(MainActivity.this, game.packageName, game.title, game.icon);
+                }
+            }
+
+            @Override
+            public void onGameConfigure(RedMagicGameModel game) {
+                if (game != null && game.packageName != null) {
+                    com.rk.lavadashboard.haptics.HapticEngine.getInstance(MainActivity.this).click();
+                    Intent intent = new Intent(MainActivity.this, com.rk.lavadashboard.gameprofile.GameProfileActivity.class);
+                    intent.putExtra("package_name", game.packageName);
+                    intent.putExtra("game_title", game.title);
+                    startActivity(intent);
+                }
+            }
+        });
+    }
+
+    private void setGameSpaceMode(boolean isLobby) {
+        isLobbyModeActive = isLobby;
+        if (isLobby) {
+            superBaseScrollView.setVisibility(View.GONE);
+            if (isCarouselModeActive) {
+                redMagicCarouselView.setVisibility(View.VISIBLE);
+                redMagicReactorView.setVisibility(View.GONE);
+            } else {
+                redMagicCarouselView.setVisibility(View.GONE);
+                redMagicReactorView.setVisibility(View.VISIBLE);
+            }
+        } else {
+            redMagicCarouselView.setVisibility(View.GONE);
+            redMagicReactorView.setVisibility(View.GONE);
+            superBaseScrollView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void toggleGameSpaceViewMode() {
+        isCarouselModeActive = !isCarouselModeActive;
+        if (isLobbyModeActive) {
+            redMagicCarouselView.setVisibility(isCarouselModeActive ? View.VISIBLE : View.GONE);
+            redMagicReactorView.setVisibility(isCarouselModeActive ? View.GONE : View.VISIBLE);
+        }
+        Toast.makeText(this, isCarouselModeActive ? "Mode: 3D Cover Flow Carousel" : "Mode: Central Reactor Dial HUD", Toast.LENGTH_SHORT).show();
+    }
+
+    private List<RedMagicGameModel> loadRedMagicGamesList() {
+        List<RedMagicGameModel> list = new ArrayList<>();
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        Set<String> autoGames = new HashSet<>(prefs.getStringSet(KEY_AUTO_GAMES, new HashSet<>()));
+        PackageManager pm = getPackageManager();
+
+        Set<String> candidatePackages = new HashSet<>(autoGames);
+        for (String pkg : DEFAULT_KNOWN_GAMES) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                candidatePackages.add(pkg);
+            } catch (Exception ignored) {}
+        }
+
+        List<String> sortedList = new ArrayList<>(candidatePackages);
+        Collections.sort(sortedList);
+
+        for (String pkg : sortedList) {
+            String appName = pkg;
+            Drawable appIcon = null;
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                appName = pm.getApplicationLabel(ai).toString();
+                appIcon = pm.getApplicationIcon(ai);
+            } catch (Exception ignored) {}
+
+            RedMagicGameModel model = new RedMagicGameModel(pkg, appName, appIcon);
+            model.isAutoLaunch = autoGames.contains(pkg);
+            list.add(model);
+        }
+        return list;
+    }
+
+    private void refreshRedMagicGames() {
+        List<RedMagicGameModel> list = loadRedMagicGamesList();
+        if (redMagicCarouselView != null) {
+            redMagicCarouselView.setGames(list);
+        }
+        if (redMagicReactorView != null) {
+            redMagicReactorView.setGames(list);
         }
     }
 
@@ -998,6 +1431,18 @@ public class MainActivity extends Activity {
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             w.setStatusBarColor(0xFF080C1E);
             w.setNavigationBarColor(0xFF080C1E);
+            if (Build.VERSION.SDK_INT >= 23) {
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.preferredRefreshRate = 120.0f;
+                android.view.Display display = getWindowManager().getDefaultDisplay();
+                for (android.view.Display.Mode mode : display.getSupportedModes()) {
+                    if (mode.getRefreshRate() >= 119.0f) {
+                        lp.preferredDisplayModeId = mode.getModeId();
+                        break;
+                    }
+                }
+                w.setAttributes(lp);
+            }
         } catch (Exception ignored) {}
     }
 
@@ -1047,45 +1492,52 @@ public class MainActivity extends Activity {
             collectorDialogStatus.setTextColor(connected ? 0xFF80CBC4 : 0xFFB0BEC5);
         }
 
-        // Live Thermal Section Update
-        try {
-            com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine engine =
-                    com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(this);
-            com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.LiveMetrics m = engine.sampleMetrics();
-            if (m != null) {
-                if (m.cpuTempC > 0) {
-                    setBadge(badgeThermalCpu, String.format(java.util.Locale.US, "%.1f °C", m.cpuTempC),
-                            m.cpuTempC >= 74f ? 0xFFFF1744 : m.cpuTempC >= 60f ? 0xFFFFB74D : 0xFF00E676);
-                } else {
-                    setBadge(badgeThermalCpu, "N/A", 0xFF90A4AE);
-                }
+        // Live Thermal Section Update - sampled asynchronously to keep UI thread at 120Hz
+        new Thread(() -> {
+            try {
+                com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine engine =
+                        com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(MainActivity.this);
+                com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.LiveMetrics m = engine.sampleMetrics();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (m != null) {
+                        if (m.cpuTempC > 0) {
+                            setBadge(badgeThermalCpu, String.format(java.util.Locale.US, "%.1f °C", m.cpuTempC),
+                                    m.cpuTempC >= 74f ? 0xFFFF1744 : m.cpuTempC >= 60f ? 0xFFFFB74D : 0xFF00E676);
+                        } else {
+                            setBadge(badgeThermalCpu, "N/A", 0xFF90A4AE);
+                        }
 
-                if (m.gpuTempC > 0) {
-                    setBadge(badgeThermalGpu, String.format(java.util.Locale.US, "%.1f °C", m.gpuTempC),
-                            m.gpuTempC >= 74f ? 0xFFFF1744 : m.gpuTempC >= 60f ? 0xFFFFB74D : 0xFF00E5FF);
-                } else {
-                    setBadge(badgeThermalGpu, "N/A", 0xFF90A4AE);
-                }
+                        if (m.gpuTempC > 0) {
+                            setBadge(badgeThermalGpu, String.format(java.util.Locale.US, "%.1f °C", m.gpuTempC),
+                                    m.gpuTempC >= 74f ? 0xFFFF1744 : m.gpuTempC >= 60f ? 0xFFFFB74D : 0xFF00E5FF);
+                        } else {
+                            setBadge(badgeThermalGpu, "N/A", 0xFF90A4AE);
+                        }
+                    }
 
-                // Battery Temp
-                Intent battIntent = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                if (battIntent != null) {
-                    int battTenths = battIntent.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
-                    float battC = battTenths / 10f;
-                    setBadge(badgeThermalBatt, String.format(java.util.Locale.US, "%.1f °C", battC),
-                            battC >= 45f ? 0xFFFF1744 : battC >= 40f ? 0xFFFFB74D : 0xFF00E676);
-                }
+                    // Battery Temp
+                    try {
+                        Intent battIntent = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                        if (battIntent != null) {
+                            int battTenths = battIntent.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+                            float battC = battTenths / 10f;
+                            setBadge(badgeThermalBatt, String.format(java.util.Locale.US, "%.1f °C", battC),
+                                    battC >= 45f ? 0xFFFF1744 : battC >= 40f ? 0xFFFFB74D : 0xFF00E676);
+                        }
+                    } catch (Throwable ignored) {}
 
-                // Thermal Throttling State
-                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-                if (Build.VERSION.SDK_INT >= 29 && pm != null) {
-                    int status = pm.getCurrentThermalStatus();
-                    String[] statusNames = {"NONE (Safe)", "LIGHT", "MODERATE", "SEVERE (Throttling)", "CRITICAL", "EMERGENCY", "SHUTDOWN"};
-                    int color = status >= 3 ? 0xFFFF1744 : status >= 1 ? 0xFFFFB74D : 0xFF00E676;
-                    setBadge(badgeThermalRisk, statusNames[Math.min(status, statusNames.length - 1)], color);
-                }
-            }
-        } catch (Throwable ignored) {}
+                    // Thermal Throttling State
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (Build.VERSION.SDK_INT >= 29 && pm != null) {
+                        int status = pm.getCurrentThermalStatus();
+                        String[] statusNames = {"NONE (Safe)", "LIGHT", "MODERATE", "SEVERE (Throttling)", "CRITICAL", "EMERGENCY", "SHUTDOWN"};
+                        int color = status >= 3 ? 0xFFFF1744 : status >= 1 ? 0xFFFFB74D : 0xFF00E676;
+                        setBadge(badgeThermalRisk, statusNames[Math.min(status, statusNames.length - 1)], color);
+                    }
+                });
+            } catch (Throwable ignored) {}
+        }).start();
     }
 
     private final Runnable refreshCollector = new Runnable() {
@@ -1097,6 +1549,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         statusHandler.removeCallbacks(refreshCollector);
+        if (blockerReceiverRegistered) {
+            try {
+                unregisterReceiver(blockerReceiver);
+            } catch (Exception ignored) {}
+            blockerReceiverRegistered = false;
+        }
         super.onPause();
     }
 
@@ -1108,7 +1566,11 @@ public class MainActivity extends Activity {
                 android.content.IntentFilter f = new android.content.IntentFilter();
                 f.addAction(NotificationBlockerHelper.ACTION_NOTIFICATION_BLOCKED);
                 f.addAction(NotificationBlockerHelper.ACTION_BLOCKER_SETTINGS_CHANGED);
-                registerReceiver(blockerReceiver, f);
+                if (Build.VERSION.SDK_INT >= 34) {
+                    registerReceiver(blockerReceiver, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    registerReceiver(blockerReceiver, f);
+                }
                 blockerReceiverRegistered = true;
             } catch (Exception ignored) {}
         }
@@ -1152,6 +1614,11 @@ public class MainActivity extends Activity {
         setBadge(badgeCrosshair, crosshair ? "ACTIVE (CENTER)" : "OFF",
                 crosshair ? 0xFF00E676 : 0xFF78909C);
 
+        if (redMagicBottomBar != null) {
+            redMagicBottomBar.setCoolingFanActive(PerformanceGovernor.currentMode == PerformanceGovernor.MODE_TURBO);
+            redMagicBottomBar.setShieldActive(NotificationBlockerHelper.isBlockerEnabled(this));
+        }
+
         // Performance Mode Badge
         switch (PerformanceGovernor.currentMode) {
             case PerformanceGovernor.MODE_TURBO:
@@ -1165,15 +1632,12 @@ public class MainActivity extends Activity {
                 break;
         }
 
-        // Tablet FOV Badge & Button
-        boolean isTablet = PerformanceGovernor.isTabletFovActive;
-        setBadge(badgeTabletFov, isTablet ? "ACTIVE (480 DPI)" : "STANDARD (PHONE)",
-                isTablet ? 0xFF00E676 : 0xFF90A4AE);
-        if (isTablet) {
-            styleButton(btnTabletFov, "RESTORE STANDARD PHONE FOV", 0xFF37474F, 0xFFFF8A80);
-        } else {
-            styleButton(btnTabletFov, "SWITCH TO WIDE TABLET FOV (480 DPI)", 0xFF172338, 0xFF80CBC4);
-        }
+        // Gaming DPI Badge & Button
+        int currentDpi = GamingDpiManager.getActiveDpi(this);
+        boolean isCustomDpi = (currentDpi != GamingDpiManager.DEFAULT_DPI);
+        setBadge(badgeTabletFov, currentDpi + " DPI • " + GamingDpiManager.getDpiDescription(currentDpi),
+                isCustomDpi ? 0xFF00E676 : 0xFF90A4AE);
+        styleButton(btnTabletFov, "CONFIGURE GAMING DPI (" + currentDpi + " DPI)", 0xFF172338, 0xFF80CBC4);
 
         // Touch Booster Badge & Button
         boolean isTouch = PerformanceGovernor.isTouchBoostActive;
@@ -1182,7 +1646,29 @@ public class MainActivity extends Activity {
         if (isTouch) {
             styleButton(btnTouchBoost, "DISABLE TOUCH BOOSTER", 0xFF37474F, 0xFFFF8A80);
         } else {
-            styleButton(btnTouchBoost, " ENABLE TOUCH BOOSTER (250ms INSTANT TAP)", 0xFF172338, 0xFFFF8A80);
+            styleButton(btnTouchBoost, "ENABLE TOUCH BOOSTER (250ms INSTANT TAP)", 0xFF172338, 0xFFFF8A80);
+        }
+
+        // FSR Render Downscaler Badge & Button
+        boolean isDownscale = PerformanceGovernor.isDownscaleActive;
+        int downscalePct = Math.round(PerformanceGovernor.downscaleValue * 100f);
+        setBadge(badgeDownscale, isDownscale ? "ACTIVE (" + downscalePct + "% Render Scale)" : "OFF (100% Native)",
+                isDownscale ? 0xFF00E5FF : 0xFF90A4AE);
+        if (isDownscale) {
+            styleButton(btnToggleDownscale, "DISABLE FSR DOWNSCALE (RESTORE NATIVE)", 0xFF37474F, 0xFFFF8A80);
+        } else {
+            styleButton(btnToggleDownscale, "ENABLE FSR DOWNSCALE (" + downscalePct + "% TARGET)", 0xFF172338, 0xFF80D8FF);
+        }
+        btnSelectDownscaleLevel.setText("FSR INTENSITY: " + downscalePct + "% (TAP TO CONFIGURE)");
+
+        // FPSGO Kernel Governor Lock Badge & Button
+        boolean isFpsgo = PerformanceGovernor.isFpsgoLocked;
+        setBadge(badgeFpsgo, isFpsgo ? "LOCKED (Max Frame Pacing)" : "ADAPTIVE (Standard)",
+                isFpsgo ? 0xFF00E676 : 0xFF90A4AE);
+        if (isFpsgo) {
+            styleButton(btnToggleFpsgo, "DISABLE FPSGO KERNEL LOCK", 0xFF37474F, 0xFFFF8A80);
+        } else {
+            styleButton(btnToggleFpsgo, " LOCK FPSGO KERNEL GOVERNOR (MAX STABILITY)", 0xFF172338, 0xFF69F0AE);
         }
 
         if (running) {
@@ -1244,6 +1730,9 @@ public class MainActivity extends Activity {
         com.rk.lavadashboard.telemetry.privilege.PrivilegeManager pmgr =
                 com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.getInstance(this);
         com.rk.lavadashboard.telemetry.privilege.PrivilegeMode pmode = pmgr.getCurrentMode();
+        if (pmode == com.rk.lavadashboard.telemetry.privilege.PrivilegeMode.BASIC_API) {
+            pmode = pmgr.detectHighestTier();
+        }
         switch (pmode) {
             case ROOT:
                 setBadge(badgePrivilegeTier, "ROOT (UID 0 - FULL HARDWARE ACCESS)", 0xFFFF1744);
@@ -1484,6 +1973,32 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void showDownscaleDialog() {
+        String[] options = {
+                "90% — High Quality (~15% GPU relief, crisp text)",
+                "85% — Ultra Balanced (~25% GPU relief • Recommended)",
+                "75% — Max Performance (~40% GPU relief • Highest FPS)"
+        };
+        float[] scales = {
+                PerformanceGovernor.DOWNSCALE_HIGH,
+                PerformanceGovernor.DOWNSCALE_ULTRA,
+                PerformanceGovernor.DOWNSCALE_PERF
+        };
+        int currentIdx = 1; // default 85%
+        if (Math.abs(PerformanceGovernor.downscaleValue - PerformanceGovernor.DOWNSCALE_HIGH) < 0.01f) currentIdx = 0;
+        else if (Math.abs(PerformanceGovernor.downscaleValue - PerformanceGovernor.DOWNSCALE_PERF) < 0.01f) currentIdx = 2;
+
+        new AlertDialog.Builder(this)
+                .setTitle("Select FSR Render Scale")
+                .setSingleChoiceItems(options, currentIdx, (dialog, which) -> {
+                    PerformanceGovernor.setDownscaleLevel(MainActivity.this, null, scales[which]);
+                    updateDashboardState();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void showFreeFireSensiDialog() {
         String sensiText = " FREE FIRE MAX • 1-TAP DRAG HEADSHOT GUIDE\n"
                 + "════════════════════════════════════\n"
@@ -1584,11 +2099,34 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0xFF1B252B);
+        int cardBg = ThemeManager.getCardBackgroundColor(this);
+        int border = (strokeColor != 0) ? strokeColor : ThemeManager.getCardBorderColor(this);
+        gd.setColor(cardBg);
         gd.setCornerRadius(dp(16));
-        gd.setStroke(dp(1), 0xFF354449);
+        gd.setStroke(strokeWidth > 0 ? strokeWidth : dp(1.2f), border);
         card.setBackground(gd);
         return card;
+    }
+
+    private View createSectionHeader(String title, int iconType, int primaryColor, int secondaryColor) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, 0, 0, dp(10));
+
+        Cyber3DIconView icon = new Cyber3DIconView(this, iconType, primaryColor, secondaryColor);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        iLp.setMargins(0, 0, dp(10), 0);
+        row.addView(icon, iLp);
+
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(0xFFE2F1F8);
+        tv.setTextSize(12.5f);
+        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        return row;
     }
 
     private TextView createSectionTitle(String title) {

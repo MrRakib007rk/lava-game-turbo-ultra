@@ -118,6 +118,13 @@ public class PrivilegeManager {
     public String executeShellCommand(String cmd) {
         if (cmd == null || cmd.trim().isEmpty()) return "";
 
+        if (currentMode == PrivilegeMode.BASIC_API) {
+            if (checkShizukuAccess()) {
+                currentMode = PrivilegeMode.SHIZUKU;
+                Log.d(TAG, "Promoted to active SHIZUKU tier dynamically");
+            }
+        }
+
         switch (currentMode) {
             case ROOT:
                 String rootDaemonRes = executeDaemonCommand(cmd);
@@ -134,7 +141,9 @@ public class PrivilegeManager {
             case SHIZUKU:
                 String shizukuResult = executeShizukuCommand(cmd);
                 if (shizukuResult != null) return shizukuResult;
-                currentMode = PrivilegeMode.BASIC_API;
+                if (!checkShizukuAccess()) {
+                    currentMode = PrivilegeMode.BASIC_API;
+                }
                 break;
 
             case BASIC_API:
@@ -239,12 +248,13 @@ public class PrivilegeManager {
 
     private String executeShizukuCommand(String cmd) {
         try {
-            Method newProcessMethod = Shizuku.class.getMethod("newProcess", String[].class, String[].class, String.class);
+            Method newProcessMethod = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+            newProcessMethod.setAccessible(true);
             java.lang.Process p = (java.lang.Process) newProcessMethod.invoke(null, new String[]{"sh", "-c", cmd}, null, null);
             if (p == null) return null;
 
             StringBuilder sb = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (sb.length() > 0) sb.append("\n");
@@ -256,6 +266,32 @@ public class PrivilegeManager {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    public boolean isShizukuAvailable() {
+        try {
+            return Shizuku.pingBinder();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public boolean isShizukuGranted() {
+        try {
+            return Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public void requestShizukuPermission(int requestCode) {
+        try {
+            if (Shizuku.pingBinder()) {
+                if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    Shizuku.requestPermission(requestCode);
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private String executeBasicCommand(String cmd) {
