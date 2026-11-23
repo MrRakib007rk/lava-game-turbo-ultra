@@ -10,19 +10,25 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
+import com.rk.lavadashboard.haptics.HapticEngine;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
+import com.rk.lavadashboard.ui.AppConfigStore;
+import com.rk.lavadashboard.ui.ThemeManager;
 
 /**
- * Manages Display DPI & In-Game Camera Field of View (FOV) scaling.
- * Offers selectable esports presets (480, 440, 400, 360, 320) and custom DPI adjustment.
+ * Landscape-optimized Gaming DPI & Camera FOV Manager (wm density via Shizuku / ADB / Root).
+ * 100% synced with ThemeManager 4-theme tokens and typography.
  */
 public class GamingDpiManager {
+
     public static final String PREFS_NAME = "lava_dpi_prefs";
     public static final String KEY_SELECTED_DPI = "gaming_selected_dpi";
     public static final int DEFAULT_DPI = 480;
@@ -39,242 +45,295 @@ public class GamingDpiManager {
     }
 
     public static void applyDpi(Context context, int targetDpi) {
-        if (targetDpi < 280) targetDpi = 280;
-        if (targetDpi > 600) targetDpi = 600;
-
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putInt(KEY_SELECTED_DPI, targetDpi)
+        int clamped = Math.max(280, Math.min(600, targetDpi));
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_SELECTED_DPI, clamped)
                 .apply();
 
         PrivilegeManager pm = PrivilegeManager.getInstance(context);
-        if (targetDpi == DEFAULT_DPI) {
+        if (!pm.isElevated()) {
+            Toast.makeText(context, "Saved " + clamped + " DPI (Connect Shizuku/ADB to apply live)", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (clamped == DEFAULT_DPI) {
             pm.executeShellCommand("wm density reset");
-            Toast.makeText(context, "Default 480 DPI Restored", Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "Display DPI reset to native (" + DEFAULT_DPI + ")", Toast.LENGTH_SHORT).show();
         } else {
-            pm.executeShellCommand("wm density " + targetDpi);
-            Toast.makeText(context, "Gaming DPI Applied: " + targetDpi + " (" + getDpiDescription(targetDpi) + ")", Toast.LENGTH_SHORT).show();
+            pm.executeShellCommand("wm density " + clamped);
+            Toast.makeText(context, "Gaming DPI applied: " + clamped + " (" + getDpiDescription(clamped) + ")", Toast.LENGTH_SHORT).show();
         }
     }
 
     public static String getDpiDescription(int dpi) {
-        switch (dpi) {
-            case DPI_DEFAULT: return "Standard Native UI";
-            case DPI_TACTICAL: return "Tactical Focus (Slight FOV)";
-            case DPI_TABLET_FOV: return "Wide Tablet Camera FOV";
-            case DPI_IPAD_VIEW: return "iPad Ultra-Wide FOV";
-            case DPI_CLAW_LAYOUT: return "Claw Multi-Finger Layout";
-            default: return "Custom FOV Curve";
-        }
+        if (dpi >= 470) return "Standard Native UI";
+        if (dpi >= 430) return "Tactical Slightly Wider";
+        if (dpi >= 390) return "Tablet FOV Mode";
+        if (dpi >= 350) return "iPad Wide View";
+        return "Pro Claw Compact";
     }
 
-    /**
-     * Interactive Cyberpunk Dialog for Selecting and Tuning Gaming DPI.
-     */
     public static void showDpiSelectionDialog(final Context context) {
+        if (context == null) return;
+
         final Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        int surface = ThemeManager.getSurfaceColor(context);
+        int cardBg = ThemeManager.getCardBackgroundColor(context);
+        int border = ThemeManager.getCardBorderColor(context);
+        int accent = ThemeManager.getAccentColor(context);
+        int textPrimary = ThemeManager.getTextPrimary(context);
+        int textSecondary = ThemeManager.getTextSecondary(context);
+        int onAccent = ThemeManager.getOnAccentTextColor(context);
+
+        final int[] customDpi = {getActiveDpi(context)};
+
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(context, 20), dp(context, 16), dp(context, 20), dp(context, 20));
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(context, 14));
-        bg.setColor(0xFA0B0E14);
-        bg.setStroke(dp(context, 1.5f), 0xFF00E5FF);
-        root.setBackground(bg);
+        root.setPadding(dp(context, 18), dp(context, 14), dp(context, 18), dp(context, 14));
+        GradientDrawable rootBg = new GradientDrawable();
+        rootBg.setColor(surface);
+        rootBg.setCornerRadius(dp(context, 16));
+        rootBg.setStroke(dp(context, 1.5f), accent);
+        root.setBackground(rootBg);
 
         // Header Row
-        LinearLayout headerRow = new LinearLayout(context);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(0, 0, 0, dp(context, 12));
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView tvTitle = new TextView(context);
-        tvTitle.setText("GAMING DPI & CAMERA FOV");
-        tvTitle.setTextColor(0xFFFFFFFF);
-        tvTitle.setTextSize(13.5f);
-        tvTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        tvTitle.setLayoutParams(tLp);
-        headerRow.addView(tvTitle);
+        LinearLayout titleCol = new LinearLayout(context);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
 
-        TextView btnClose = new TextView(context);
-        btnClose.setText("X");
-        btnClose.setTextColor(0xFFFF5252);
-        btnClose.setTextSize(18f);
-        btnClose.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        btnClose.setPadding(dp(context, 8), dp(context, 2), dp(context, 4), dp(context, 2));
-        btnClose.setOnClickListener(v -> dialog.dismiss());
-        headerRow.addView(btnClose);
-        root.addView(headerRow);
+        TextView title = new TextView(context);
+        title.setText("GAMING DPI & CAMERA FOV");
+        title.setTextSize(14.5f);
+        title.setLetterSpacing(0.08f);
+        title.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        title.setTextColor(textPrimary);
+        titleCol.addView(title);
 
-        // Active Status
-        int currentDpi = getActiveDpi(context);
-        final TextView tvCurrentStatus = new TextView(context);
-        tvCurrentStatus.setText("ACTIVE: " + currentDpi + " DPI • " + getDpiDescription(currentDpi));
-        tvCurrentStatus.setTextColor(currentDpi == DEFAULT_DPI ? 0xFF90A4AE : 0xFF00E676);
-        tvCurrentStatus.setTextSize(11f);
-        tvCurrentStatus.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvCurrentStatus.setPadding(0, 0, 0, dp(context, 12));
-        root.addView(tvCurrentStatus);
+        TextView subtitle = new TextView(context);
+        subtitle.setText("Active: " + customDpi[0] + " DPI • " + getDpiDescription(customDpi[0]));
+        subtitle.setTextSize(11f);
+        subtitle.setTypeface(ThemeManager.getTypeface(context, Typeface.NORMAL));
+        subtitle.setTextColor(accent);
+        titleCol.addView(subtitle);
 
-        // Presets Container
-        TextView tvPresetHeader = new TextView(context);
-        tvPresetHeader.setText("SELECT GAMING PRESET");
-        tvPresetHeader.setTextColor(0xFF00E5FF);
-        tvPresetHeader.setTextSize(10.5f);
-        tvPresetHeader.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvPresetHeader.setPadding(0, 0, 0, dp(context, 8));
-        root.addView(tvPresetHeader);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        int[] presetValues = new int[]{DPI_DEFAULT, DPI_TACTICAL, DPI_TABLET_FOV, DPI_IPAD_VIEW, DPI_CLAW_LAYOUT};
-        String[] presetLabels = new String[]{"480 (Default)", "440 (Tactical)", "400 (Tablet FOV)", "360 (iPad View)", "320 (Claw)"};
-        final Button[] presetButtons = new Button[presetValues.length];
-
-        LinearLayout pRow1 = new LinearLayout(context);
-        pRow1.setOrientation(LinearLayout.HORIZONTAL);
-        pRow1.setPadding(0, 0, 0, dp(context, 6));
-
-        LinearLayout pRow2 = new LinearLayout(context);
-        pRow2.setOrientation(LinearLayout.HORIZONTAL);
-        pRow2.setPadding(0, 0, 0, dp(context, 10));
-
-        for (int i = 0; i < presetValues.length; i++) {
-            final int val = presetValues[i];
-            Button b = new Button(context);
-            b.setText(presetLabels[i]);
-            b.setTextSize(10f);
-            b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, dp(context, 38), 1.0f);
-            bLp.setMargins(dp(context, 2), 0, dp(context, 2), 0);
-            b.setLayoutParams(bLp);
-            presetButtons[i] = b;
-
-            b.setOnClickListener(v -> {
-                applyDpi(context, val);
-                dialog.dismiss();
-            });
-
-            if (i < 3) pRow1.addView(b);
-            else pRow2.addView(b);
-        }
-        root.addView(pRow1);
-        root.addView(pRow2);
-        updateDpiButtonStyles(presetButtons, presetValues, currentDpi, context);
-
-        // Custom DPI Tuning
-        TextView tvCustomHeader = new TextView(context);
-        tvCustomHeader.setText("CUSTOM DPI STEPPER");
-        tvCustomHeader.setTextColor(0xFFCE93D8);
-        tvCustomHeader.setTextSize(10.5f);
-        tvCustomHeader.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvCustomHeader.setPadding(0, dp(context, 8), 0, dp(context, 6));
-        root.addView(tvCustomHeader);
-
-        final int[] customValue = new int[]{currentDpi};
-        LinearLayout customRow = new LinearLayout(context);
-        customRow.setOrientation(LinearLayout.HORIZONTAL);
-        customRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        Button btnMinus = createStepperButton(context, "- 20");
-        final TextView tvCustomValue = new TextView(context);
-        tvCustomValue.setText(String.valueOf(customValue[0]));
-        tvCustomValue.setTextColor(Color.WHITE);
-        tvCustomValue.setTextSize(15f);
-        tvCustomValue.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvCustomValue.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        tvCustomValue.setLayoutParams(vLp);
-
-        Button btnPlus = createStepperButton(context, "+ 20");
-
-        btnMinus.setOnClickListener(v -> {
-            if (customValue[0] > 300) customValue[0] -= 20;
-            tvCustomValue.setText(String.valueOf(customValue[0]));
-        });
-        btnPlus.setOnClickListener(v -> {
-            if (customValue[0] < 560) customValue[0] += 20;
-            tvCustomValue.setText(String.valueOf(customValue[0]));
-        });
-
-        customRow.addView(btnMinus);
-        customRow.addView(tvCustomValue);
-        customRow.addView(btnPlus);
-        root.addView(customRow);
-
-        // Apply Custom Button
-        Button btnApplyCustom = new Button(context);
-        btnApplyCustom.setText("APPLY CUSTOM DPI (" + customValue[0] + ")");
-        btnApplyCustom.setTextSize(11f);
-        btnApplyCustom.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 38));
-        applyLp.setMargins(0, dp(context, 12), 0, 0);
-        btnApplyCustom.setLayoutParams(applyLp);
-
-        GradientDrawable applyBg = new GradientDrawable();
-        applyBg.setShape(GradientDrawable.RECTANGLE);
-        applyBg.setCornerRadius(dp(context, 6));
-        applyBg.setColor(0xDD00E5FF);
-        btnApplyCustom.setBackground(applyBg);
-        btnApplyCustom.setTextColor(0xFF001524);
-
-        btnApplyCustom.setOnClickListener(v -> {
-            applyDpi(context, customValue[0]);
+        TextView closeBtn = new TextView(context);
+        closeBtn.setText("✕");
+        closeBtn.setTextSize(16f);
+        closeBtn.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        closeBtn.setTextColor(accent);
+        closeBtn.setPadding(dp(context, 10), dp(context, 4), dp(context, 6), dp(context, 4));
+        closeBtn.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click();
             dialog.dismiss();
         });
-        root.addView(btnApplyCustom);
+        header.addView(closeBtn);
+        root.addView(header);
+
+        // Two-Column Landscape Body (Zero Vertical Clipping)
+        LinearLayout bodyRow = new LinearLayout(context);
+        bodyRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyLp.topMargin = dp(context, 12);
+
+        // Left Column (~58%): Preset Chips Grid
+        LinearLayout leftCol = new LinearLayout(context);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView presetHdr = new TextView(context);
+        presetHdr.setText("GAMING PRESETS");
+        presetHdr.setTextSize(10f);
+        presetHdr.setLetterSpacing(0.10f);
+        presetHdr.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        presetHdr.setTextColor(textSecondary);
+        presetHdr.setPadding(0, 0, 0, dp(context, 6));
+        leftCol.addView(presetHdr);
+
+        int[][] presetRows = {
+                {DPI_DEFAULT, DPI_TACTICAL},
+                {DPI_TABLET_FOV, DPI_IPAD_VIEW},
+                {DPI_CLAW_LAYOUT}
+        };
+        String[][] presetLabels = {
+                {"480 (Native)", "440 (Tactical)"},
+                {"400 (Tablet)", "360 (iPad FOV)"},
+                {"320 (Pro Claw)"}
+        };
+
+        for (int r = 0; r < presetRows.length; r++) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(context, 6);
+
+            for (int c = 0; c < presetRows[r].length; c++) {
+                final int presetVal = presetRows[r][c];
+                boolean isSel = (customDpi[0] == presetVal);
+                TextView chip = new TextView(context);
+                chip.setText(presetLabels[r][c]);
+                chip.setTextSize(11f);
+                chip.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+                chip.setTextColor(isSel ? onAccent : textPrimary);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+
+                GradientDrawable chipBg = new GradientDrawable();
+                chipBg.setColor(isSel ? accent : cardBg);
+                chipBg.setCornerRadius(dp(context, 9));
+                chipBg.setStroke(dp(context, 1), isSel ? accent : border);
+                chip.setBackground(chipBg);
+
+                chip.setOnClickListener(v -> {
+                    if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click();
+                    applyDpi(context, presetVal);
+                    dialog.dismiss();
+                });
+
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(context, 34), 1f);
+                if (c == 0 && presetRows[r].length > 1) cLp.rightMargin = dp(context, 6);
+                row.addView(chip, cLp);
+            }
+            leftCol.addView(row, rLp);
+        }
+
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.56f);
+        leftLp.rightMargin = dp(context, 14);
+        bodyRow.addView(leftCol, leftLp);
+
+        // Right Column (~42%): Custom Stepper + Full Unclipped Apply Button
+        LinearLayout rightCol = new LinearLayout(context);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView stepHdr = new TextView(context);
+        stepHdr.setText("CUSTOM DPI STEPPER");
+        stepHdr.setTextSize(10f);
+        stepHdr.setLetterSpacing(0.10f);
+        stepHdr.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        stepHdr.setTextColor(textSecondary);
+        stepHdr.setPadding(0, 0, 0, dp(context, 6));
+        rightCol.addView(stepHdr);
+
+        LinearLayout stepperRow = new LinearLayout(context);
+        stepperRow.setOrientation(LinearLayout.HORIZONTAL);
+        stepperRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        final TextView valueTv = new TextView(context);
+        valueTv.setText(String.valueOf(customDpi[0]));
+        valueTv.setTextSize(18f);
+        valueTv.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        valueTv.setTextColor(textPrimary);
+        valueTv.setGravity(Gravity.CENTER);
+
+        final TextView btnApply = new TextView(context);
+        btnApply.setText("APPLY " + customDpi[0] + " DPI");
+        btnApply.setTextSize(11.5f);
+        btnApply.setLetterSpacing(0.06f);
+        btnApply.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        btnApply.setTextColor(onAccent);
+        btnApply.setGravity(Gravity.CENTER);
+        GradientDrawable applyBg = new GradientDrawable();
+        applyBg.setColor(accent);
+        applyBg.setCornerRadius(dp(context, 10));
+        btnApply.setBackground(applyBg);
+
+        TextView btnMinus = buildStepperButton(context, "- 20", cardBg, border, textPrimary);
+        btnMinus.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).tick();
+            customDpi[0] = Math.max(280, customDpi[0] - 20);
+            valueTv.setText(String.valueOf(customDpi[0]));
+            btnApply.setText("APPLY " + customDpi[0] + " DPI");
+            subtitle.setText("Selected: " + customDpi[0] + " DPI • " + getDpiDescription(customDpi[0]));
+        });
+
+        TextView btnPlus = buildStepperButton(context, "+ 20", cardBg, border, textPrimary);
+        btnPlus.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).tick();
+            customDpi[0] = Math.min(600, customDpi[0] + 20);
+            valueTv.setText(String.valueOf(customDpi[0]));
+            btnApply.setText("APPLY " + customDpi[0] + " DPI");
+            subtitle.setText("Selected: " + customDpi[0] + " DPI • " + getDpiDescription(customDpi[0]));
+        });
+
+        stepperRow.addView(btnMinus, new LinearLayout.LayoutParams(dp(context, 54), dp(context, 36)));
+        stepperRow.addView(valueTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        stepperRow.addView(btnPlus, new LinearLayout.LayoutParams(dp(context, 54), dp(context, 36)));
+        rightCol.addView(stepperRow);
+
+        btnApply.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).heavyClick();
+            applyDpi(context, customDpi[0]);
+            dialog.dismiss();
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 38));
+        applyLp.topMargin = dp(context, 12);
+        rightCol.addView(btnApply, applyLp);
+
+        // Reset Native shortcut
+        TextView btnReset = new TextView(context);
+        btnReset.setText("RESET TO NATIVE (480)");
+        btnReset.setTextSize(10f);
+        btnReset.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        btnReset.setTextColor(textSecondary);
+        btnReset.setGravity(Gravity.CENTER);
+        btnReset.setPadding(0, dp(context, 8), 0, dp(context, 2));
+        btnReset.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click();
+            applyDpi(context, DEFAULT_DPI);
+            dialog.dismiss();
+        });
+        rightCol.addView(btnReset);
+
+        bodyRow.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f));
+        root.addView(bodyRow, bodyLp);
 
         dialog.setContentView(root);
         if (dialog.getWindow() != null) {
-            if (!(context instanceof android.app.Activity)) {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-                } else {
-                    dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
-                }
-            }
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout(
-                    Math.min(dp(context, 460), context.getResources().getDisplayMetrics().widthPixels - dp(context, 32)),
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            );
+            int screenW = context.getResources().getDisplayMetrics().widthPixels;
+            int modalW = Math.min((int) (screenW * 0.78f), dp(context, 600));
+            dialog.getWindow().setLayout(modalW, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+
+        root.setScaleX(0.92f);
+        root.setScaleY(0.92f);
+        root.setAlpha(0f);
         dialog.show();
+
+        root.animate().alpha(1f).setDuration(180).start();
+        SpringAnimation sx = new SpringAnimation(root, DynamicAnimation.SCALE_X, 1f);
+        sx.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        sx.start();
+        SpringAnimation sy = new SpringAnimation(root, DynamicAnimation.SCALE_Y, 1f);
+        sy.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        sy.start();
     }
 
-    private static Button createStepperButton(Context ctx, String text) {
-        Button b = new Button(ctx);
-        b.setText(text);
-        b.setTextSize(12f);
-        b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 70), dp(ctx, 36)));
-
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.RECTANGLE);
-        gd.setCornerRadius(dp(ctx, 6));
-        gd.setColor(0x33101826);
-        gd.setStroke(dp(ctx, 1), 0x55546E7A);
-        b.setBackground(gd);
-        b.setTextColor(0xFFECEFF1);
-        return b;
+    private static TextView buildStepperButton(Context ctx, String label, int bg, int border, int textColor) {
+        TextView btn = new TextView(ctx);
+        btn.setText(label);
+        btn.setTextSize(12f);
+        btn.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        btn.setTextColor(textColor);
+        btn.setGravity(Gravity.CENTER);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(bg);
+        d.setCornerRadius(dp(ctx, 9));
+        d.setStroke(dp(ctx, 1), border);
+        btn.setBackground(d);
+        return btn;
     }
 
-    private static void updateDpiButtonStyles(Button[] buttons, int[] values, int currentDpi, Context ctx) {
-        for (int i = 0; i < buttons.length; i++) {
-            boolean active = (values[i] == currentDpi);
-            GradientDrawable btnBg = new GradientDrawable();
-            btnBg.setShape(GradientDrawable.RECTANGLE);
-            btnBg.setCornerRadius(dp(ctx, 6));
-            btnBg.setColor(active ? 0xDD00E5FF : 0x33101826);
-            btnBg.setStroke(dp(ctx, 1), active ? 0xFF00B0FF : 0x55546E7A);
-            buttons[i].setBackground(btnBg);
-            buttons[i].setTextColor(active ? 0xFF001524 : 0xFFECEFF1);
-        }
-    }
-
-    private static int dp(Context ctx, float val) {
-        return Math.round(val * ctx.getResources().getDisplayMetrics().density);
+    private static int dp(Context context, float value) {
+        return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 }
