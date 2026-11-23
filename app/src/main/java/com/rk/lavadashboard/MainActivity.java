@@ -32,9 +32,12 @@ import android.widget.Toast;
 
 import com.rk.lavadashboard.audio.EsportsAudioEngine;
 import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.ui.AppConfigStore;
 import com.rk.lavadashboard.ui.Cyber3DIconView;
 import com.rk.lavadashboard.ui.DisplayColorManager;
 import com.rk.lavadashboard.ui.GameTurboLaunchOverlay;
+import com.rk.lavadashboard.ui.PluginLibraryActivity;
+import com.rk.lavadashboard.ui.SettingsActivity;
 import com.rk.lavadashboard.ui.ThemeManager;
 
 import java.io.File;
@@ -131,10 +134,17 @@ public class MainActivity extends Activity {
     private ScrollView superBaseScrollView;
     private boolean isCarouselModeActive = true;
     private boolean isLobbyModeActive = true;
+    private int lastAppliedTheme = -1;
+    private int lastAppliedFont = -1;
+    private int lastAppliedReactorCards = -1;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        ThemeManager.applySystemBars(this);
+        lastAppliedTheme = ThemeManager.getActiveTheme(this);
+        lastAppliedFont = ThemeManager.getFontMode(this);
+        lastAppliedReactorCards = AppConfigStore.getReactorVisibleCardCount(this);
         setupStatusBar();
         PerformanceGovernor.init(this);
         NetworkGovernor.init(this);
@@ -880,7 +890,7 @@ public class MainActivity extends Activity {
         });
 
         setupRedMagicListeners();
-        isCarouselModeActive = getSharedPreferences("lava_ui_prefs", MODE_PRIVATE).getBoolean("key_carousel_mode", false);
+        isCarouselModeActive = (AppConfigStore.getDefaultSpaceMode(this) == 1);
         redMagicBottomBar.setViewMode(isCarouselModeActive);
         setGameSpaceMode(isLobbyModeActive);
         setContentView(mainContainer);
@@ -1095,44 +1105,52 @@ public class MainActivity extends Activity {
     }
 
     private View createRedMagicHeader() {
+        int surface = ThemeManager.getSurfaceColor(this);
+        int cardBg = ThemeManager.getCardBackgroundColor(this);
+        int border = ThemeManager.getCardBorderColor(this);
+        int accent = ThemeManager.getAccentColor(this);
+        int secondary = ThemeManager.getAccentSecondary(this);
+        int textPrimary = ThemeManager.getTextPrimary(this);
+        int textSecondary = ThemeManager.getTextSecondary(this);
+
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(8), dp(12), dp(8));
-        header.setBackgroundColor(0xCC06080D);
+        header.setPadding(dp(14), dp(8), dp(14), dp(8));
+        header.setBackgroundColor(surface);
 
-        // Left: LAVA Logo Typography
+        // Left: LAVA // TURBO Brand Lockup
         TextView logoTv = new TextView(this);
         logoTv.setText("LAVA");
-        logoTv.setTextColor(Color.WHITE);
-        logoTv.setTextSize(16f);
-        logoTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        logoTv.setTextColor(textPrimary);
+        logoTv.setTextSize(15.5f);
+        logoTv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
         logoTv.setLetterSpacing(0.12f);
         header.addView(logoTv);
 
         TextView tagTv = new TextView(this);
         tagTv.setText(" // TURBO");
-        tagTv.setTextColor(0xFFFF3D00);
-        tagTv.setTextSize(10f);
-        tagTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tagTv.setTextColor(accent);
+        tagTv.setTextSize(10.5f);
+        tagTv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
         tagTv.setPadding(dp(2), 0, 0, 0);
         header.addView(tagTv);
 
-        // 120Hz Ultra Smooth Badge
+        // 120Hz Theme-Synced Badge
         TextView hzBadge = new TextView(this);
         hzBadge.setText("120Hz");
-        hzBadge.setTextColor(0xFF00E5FF);
+        hzBadge.setTextColor(accent);
         hzBadge.setTextSize(9f);
-        hzBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        hzBadge.setPadding(dp(5), dp(1.5f), dp(5), dp(1.5f));
+        hzBadge.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        hzBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
         GradientDrawable hzBg = new GradientDrawable();
-        hzBg.setColor(0x3300E5FF);
+        hzBg.setColor(Color.argb(36, Color.red(accent), Color.green(accent), Color.blue(accent)));
         hzBg.setCornerRadius(dp(6));
-        hzBg.setStroke(dp(1), 0xFF00E5FF);
+        hzBg.setStroke(dp(1), accent);
         hzBadge.setBackground(hzBg);
         LinearLayout.LayoutParams hzLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hzLp.setMargins(dp(6), 0, 0, 0);
+        hzLp.setMargins(dp(8), 0, 0, 0);
         header.addView(hzBadge, hzLp);
 
         View spacer = new View(this);
@@ -1147,42 +1165,78 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             tvBattery.setText("100%");
         }
-        tvBattery.setTextColor(0xFFCFD8DC);
+        tvBattery.setTextColor(textSecondary);
         tvBattery.setTextSize(10.5f);
-        tvBattery.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvBattery.setPadding(dp(4), 0, dp(6), 0);
+        tvBattery.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        tvBattery.setPadding(dp(4), 0, dp(8), 0);
         header.addView(tvBattery);
 
-        // Grid View Switch Icon [::] (switches between Carousel and Reactor)
-        Button btnGridSwitch = new Button(this);
-        btnGridSwitch.setText("[::]");
-        btnGridSwitch.setTextColor(0xFFFF3D00);
-        btnGridSwitch.setTextSize(10f);
-        btnGridSwitch.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable gridBg = new GradientDrawable();
-        gridBg.setColor(0xDD172033);
-        gridBg.setCornerRadius(dp(8));
-        gridBg.setStroke(dp(1), 0xFFFF3D00);
-        btnGridSwitch.setBackground(gridBg);
-        LinearLayout.LayoutParams gsLp = new LinearLayout.LayoutParams(dp(36), dp(30));
-        gsLp.setMargins(0, 0, dp(6), 0);
+        // View Mode Switch Button ([::] Reactor <-> 3D Carousel)
+        TextView btnGridSwitch = buildHeaderActionPill("[::]", accent, cardBg, border);
         btnGridSwitch.setOnClickListener(v -> {
-            com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            if (AppConfigStore.isHapticsEnabled(this)) {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            }
             toggleGameSpaceViewMode();
         });
+        LinearLayout.LayoutParams gsLp = new LinearLayout.LayoutParams(dp(38), dp(30));
+        gsLp.rightMargin = dp(6);
         header.addView(btnGridSwitch, gsLp);
 
-        // Theme Switcher 3D Vector Icon Button
-        Cyber3DIconView iconTheme = new Cyber3DIconView(this, Cyber3DIconView.TYPE_THEME, 0xFFFF3D00, 0xFFFF9100);
+        // Plugin Library Button (RedMagic Two-Pane Customization Hub)
+        TextView btnPlugins = buildHeaderActionPill("◈ PLUGINS", textPrimary, cardBg, border);
+        btnPlugins.setPadding(dp(10), 0, dp(10), 0);
+        btnPlugins.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(this)) {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            }
+            startActivity(new Intent(this, PluginLibraryActivity.class));
+        });
+        LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
+        plLp.rightMargin = dp(6);
+        header.addView(btnPlugins, plLp);
+
+        // Theme Switcher Icon Button
+        Cyber3DIconView iconTheme = new Cyber3DIconView(this, Cyber3DIconView.TYPE_THEME, accent, secondary);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(30), dp(30));
-        thLp.setMargins(0, 0, dp(2), 0);
+        thLp.rightMargin = dp(6);
         iconTheme.setOnClickListener(v -> {
-            com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
-            ThemeManager.showThemeSelectionDialog(this, () -> recreate());
+            if (AppConfigStore.isHapticsEnabled(this)) {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            }
+            ThemeManager.showThemeSelectionDialog(this, this::recreate);
         });
         header.addView(iconTheme, thLp);
 
+        // Dedicated Settings Gear Button
+        TextView btnSettings = buildHeaderActionPill("⚙", accent, cardBg, accent);
+        btnSettings.setTextSize(14f);
+        btnSettings.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(this)) {
+                com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
+            }
+            startActivity(new Intent(this, SettingsActivity.class));
+        });
+        header.addView(btnSettings, new LinearLayout.LayoutParams(dp(34), dp(30)));
+
         return header;
+    }
+
+    private TextView buildHeaderActionPill(String label, int textColor, int bgColor, int strokeColor) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(textColor);
+        tv.setTextSize(10f);
+        tv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(9));
+        bg.setStroke(dp(1), strokeColor);
+        tv.setBackground(bg);
+        return tv;
     }
 
     private void setupRedMagicListeners() {
@@ -1553,6 +1607,8 @@ public class MainActivity extends Activity {
     };
 
     @Override protected void onPause() {
+        if (redMagicReactorView != null) redMagicReactorView.pauseAnimations();
+        if (redMagicCarouselView != null) redMagicCarouselView.pauseAnimations();
         statusHandler.removeCallbacks(refreshCollector);
         if (blockerReceiverRegistered) {
             try {
@@ -1566,6 +1622,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (lastAppliedTheme != -1 && (
+                lastAppliedTheme != ThemeManager.getActiveTheme(this)
+                || lastAppliedFont != ThemeManager.getFontMode(this)
+                || lastAppliedReactorCards != AppConfigStore.getReactorVisibleCardCount(this))) {
+            recreate();
+            return;
+        }
+        if (redMagicReactorView != null) redMagicReactorView.resumeAnimations();
+        if (redMagicCarouselView != null) redMagicCarouselView.resumeAnimations();
         if (!blockerReceiverRegistered) {
             try {
                 android.content.IntentFilter f = new android.content.IntentFilter();
