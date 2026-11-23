@@ -1,0 +1,95 @@
+package com.rk.lavadashboard.ui;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/**
+ * Centralized SharedPreferences store for feature toggles, Game Space customization,
+ * privilege/root gating, and update endpoint settings. Shared across Java and Kotlin/Compose.
+ */
+public final class AppConfigStore {
+
+    public static final String PREFS = "lava_app_config";
+
+    // Core Feature Toggles (Tier 1 - Standard Android APIs)
+    public static final String KEY_FLOATING_HUD = "feat_floating_hud";
+    public static final String KEY_DND_SHIELD = "feat_dnd_shield";
+    public static final String KEY_MUTE_CALLS = "feat_mute_calls";
+    public static final String KEY_FOOTSTEPS_EQ = "feat_footsteps_eq";
+    public static final String KEY_CROSSHAIR = "feat_crosshair";
+    public static final String KEY_LAUNCH_ANIM = "feat_launch_anim";
+    public static final String KEY_AUTO_BRIGHTNESS_LOCK = "feat_auto_brightness_lock";
+    public static final String KEY_AUTO_RESTORE_EXIT = "feat_auto_restore_exit";
+
+    // Tier 2 Shizuku / ADB Features (Verified on Lava Play Ultra 5G Android 16)
+    public static final String KEY_BG_NET_SHIELD = "feat_bg_net_shield";
+    public static final String KEY_RENDER_SCALE = "feat_render_scale";
+    public static final String KEY_FPS_CAP = "feat_fps_cap";
+
+    // Game Space Customization
+    public static final String KEY_DEFAULT_SPACE_MODE = "space_default_mode"; // 0 = Reactor, 1 = 3D Carousel
+    public static final String KEY_REACTOR_CARD_COUNT = "space_reactor_cards"; // 2 or 3
+    public static final String KEY_HAPTICS_ENABLED = "space_haptics_enabled";
+    public static final String KEY_BG_GRID_ENABLED = "space_bg_grid_enabled";
+
+    // Tier 3 Root Master Gate
+    public static final String KEY_ROOT_FEATURES_ENABLED = "priv_root_features_enabled";
+
+    // Configurable Update Endpoint (GitHub Releases JSON or custom endpoint)
+    public static final String KEY_UPDATE_URL = "app_update_endpoint_url";
+
+    private AppConfigStore() {}
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    public static boolean getBoolean(Context context, String key, boolean defaultValue) {
+        if (context == null) return defaultValue;
+        return prefs(context).getBoolean(key, defaultValue);
+    }
+
+    public static void setBoolean(Context context, String key, boolean value) {
+        if (context == null) return;
+        prefs(context).edit().putBoolean(key, value).apply();
+    }
+
+    public static int getInt(Context context, String key, int defaultValue) {
+        if (context == null) return defaultValue;
+        return prefs(context).getInt(key, defaultValue);
+    }
+
+    public static void setInt(Context context, String key, int value) {
+        if (context == null) return;
+        prefs(context).edit().putInt(key, value).apply();
+    }
+
+    public static String getString(Context context, String key, String defaultValue) {
+        if (context == null) return defaultValue;
+        String val = prefs(context).getString(key, defaultValue);
+        return val != null ? val : defaultValue;
+    }
+
+    public static void setString(Context context, String key, String value) {
+        if (context == null) return;
+        prefs(context).edit().putString(key, value != null ? value : "").apply();
+    }
+
+    public static boolean isRootFeaturesEnabled(Context context) {
+        return getBoolean(context, KEY_ROOT_FEATURES_ENABLED, false);
+    }
+
+    public static boolean isHapticsEnabled(Context context) {
+        return getBoolean(context, KEY_HAPTICS_ENABLED, true);
+    }
+
+    public static int getReactorVisibleCardCount(Context context) {
+        int val = getInt(context, KEY_REACTOR_CARD_COUNT, 2);
+        return (val == 3) ? 3 : 2;
+    }
+
+    public static int getDefaultSpaceMode(Context context) {
+        int val = getInt(context, KEY_DEFAULT_SPACE_MODE, 0);
+        return (val == 1) ? 1 : 0;
+    }
+}
