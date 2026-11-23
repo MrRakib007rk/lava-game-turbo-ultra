@@ -468,6 +468,7 @@ public class PerformanceGovernor {
         }
 
         try {
+            com.rk.lavadashboard.service.GameExitStateRestorer.getInstance().onGameSessionStarted(context, packageName, true);
             Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(packageName);
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

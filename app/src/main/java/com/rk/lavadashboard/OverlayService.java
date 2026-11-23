@@ -47,6 +47,7 @@ import android.net.TrafficStats;
 import android.provider.Settings;
 import com.rk.lavadashboard.audio.EsportsAudioEngine;
 import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.service.GameExitStateRestorer;
 import com.rk.lavadashboard.ui.ThemeManager;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 import com.rk.lavadashboard.ui.AppConfigStore;
@@ -224,6 +225,12 @@ public class OverlayService extends Service {
             if (!isRunning) return;
             final TelemetrySnapshot snap = sampleTelemetry();
             mainHandler.post(() -> updateOverlayUi(snap));
+
+            // Phase 6B: Evaluate foreground package for automatic state restoration on game exit
+            if (lastActivePkg != null && !lastActivePkg.isEmpty()) {
+                GameExitStateRestorer.getInstance().evaluateForegroundState(OverlayService.this, lastActivePkg);
+            }
+
             if (bgHandler != null) {
                 bgHandler.postDelayed(this, 1000);
             }
@@ -1325,7 +1332,12 @@ public class OverlayService extends Service {
 
             @Override
             public void onToggleNetShield() {
-                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, false);
+                boolean currentlyEnabled = AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, false);
+                boolean next = !currentlyEnabled;
+                if (next && GameExitStateRestorer.isHotspotOrTetheringActive(OverlayService.this)) {
+                    Toast.makeText(OverlayService.this, "Hotspot / Tethering Active — Net Shield Disabled", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, next);
                 if (bgHandler != null) {
                     bgHandler.post(() -> {
@@ -1354,6 +1366,9 @@ public class OverlayService extends Service {
                                      : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
                     }
                 } catch (Throwable ignored) {}
+                if (next) {
+                    GameExitStateRestorer.getInstance().markAntiDimModified();
+                }
                 Toast.makeText(OverlayService.this, next ? "Anti-Dim Lock: ON" : "Auto-Brightness: RESTORED", Toast.LENGTH_SHORT).show();
                 syncCockpitStates();
             }
@@ -1717,7 +1732,12 @@ public class OverlayService extends Service {
                 ? String.format(Locale.US, "%.1f °C", cpuT) : "N/A";
         String gpuTemp = Float.isFinite(gpuT) && gpuT > 0
                 ? String.format(Locale.US, "%.1f °C", gpuT) : "N/A";
-        if (gameInfo.isActive) lastActiveGame = gameInfo.game;
+        if (gameInfo.isActive) {
+            lastActiveGame = gameInfo.game;
+            if (lastActivePkg != null && !lastActivePkg.isEmpty()) {
+                GameExitStateRestorer.getInstance().onGameSessionStarted(this, lastActivePkg, false);
+            }
+        }
 
         // Feature 1: Multi-Zone Predictive Thermal Guardian & Early Throttle Alert
         // MT6878 Dimensity 7300 throttling thresholds:
@@ -1923,7 +1943,7 @@ public class OverlayService extends Service {
                     int slash = m.activeGamePkg.indexOf('/');
                     lastActivePkg = slash > 0 ? m.activeGamePkg.substring(0, slash) : m.activeGamePkg;
                 }
-                info.isActive = (m.fps > 0 || isKnownGame(m.activeGamePkg));
+                info.isActive = isKnownGame(m.activeGamePkg);
                 return info;
             }
         } catch (Throwable ignored) {}
@@ -1934,9 +1954,16 @@ public class OverlayService extends Service {
     private boolean isKnownGame(String pkg) {
         if (pkg == null) return false;
         String lower = pkg.toLowerCase(Locale.US);
-        return lower.contains("callofduty") || lower.contains("dfm") || lower.contains("gst")
-                || lower.contains("mobile.legends") || lower.contains("ffi") || lower.contains("limelight")
-                || lower.contains("minecraft") || lower.contains("pubg") || lower.contains("freefire");
+        int slash = lower.indexOf('/');
+        String cleanPkg = slash > 0 ? lower.substring(0, slash) : lower;
+        try {
+            if (com.rk.lavadashboard.gameprofile.GameProfileCatalog.loadCatalog(this).containsKey(cleanPkg)) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return cleanPkg.contains("callofduty") || cleanPkg.contains("dfm") || cleanPkg.contains("gst")
+                || cleanPkg.contains("mobile.legends") || cleanPkg.contains("ffi") || cleanPkg.contains("limelight")
+                || cleanPkg.contains("minecraft") || cleanPkg.contains("pubg") || cleanPkg.contains("freefire");
     }
 
     private String cleanGameName(String pkgOrActivity) {
@@ -2088,6 +2115,11 @@ public class OverlayService extends Service {
             } catch (Exception ignored) {}
             blockerReceiverRegistered = false;
         }
+        // Phase 6B: Force system state restoration on service destruction if session was active
+        try {
+            GameExitStateRestorer.getInstance().restoreSystemState(this, true);
+        } catch (Throwable ignored) {}
+
         if (bgThread != null) {
             bgThread.quitSafely();
             bgThread = null;

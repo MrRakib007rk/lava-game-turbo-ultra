@@ -208,7 +208,10 @@ public class SurfaceFlingerFpsMonitor {
                         if (parts.length >= 3) {
                             String win = parts[2];
                             int slash = win.indexOf('/');
-                            return slash > 0 ? win.substring(0, slash) : win;
+                            String pkg = slash > 0 ? win.substring(0, slash) : win;
+                            if (!pkg.contains("com.rk.lavadashboard") && !pkg.contains("com.android.systemui")) {
+                                return pkg;
+                            }
                         }
                     }
                 }

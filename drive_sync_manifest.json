@@ -18,7 +18,8 @@
     "1CRya9Z9CRguFYg_ZdxVHQ4hfweWGoeb1/06_UI_Screenshots_and_Visuals": "1M5vMIT0wuyIboHulH7s_hTWRnoi7lnck",
     "1CRya9Z9CRguFYg_ZdxVHQ4hfweWGoeb1/07_Latest_Builds_and_APKs": "1r2yT34FL7jUVU-djSPj6jyih_bh5ODTs",
     "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/gameprofile": "1DmuGfb4XMTaYawJ4RtTRkm3JgfhWoE6T",
-    "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/haptics": "1uZj1lA_zAOoVg1bV_XcGS5Hst6qLYjOW"
+    "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/haptics": "1uZj1lA_zAOoVg1bV_XcGS5Hst6qLYjOW",
+    "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/service": "16wUNmayYhoD5tjoJWqn1p5u5DC96bCdT"
   },
   "files": {
     "1CRya9Z9CRguFYg_ZdxVHQ4hfweWGoeb1/00_START_HERE_GEMINI_PROJECT_DOSSIER.md": {
@@ -30,8 +31,8 @@
     "1CRya9Z9CRguFYg_ZdxVHQ4hfweWGoeb1/LavaGamingDashboard_SourceCode_Only.zip": {
       "id": "1LWhItqWAQzmZG9B0HiRsBmnDuTHqskhO",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\LavaGamingDashboard_SourceCode_Only.zip",
-      "size_kb": 323.345703125,
-      "mtime": 1795433296.8634522
+      "size_kb": 329.107421875,
+      "mtime": 1795445655.6109045
     },
     "1nF9q1YkmDX0_AepY44hhiNVUBWeZRWVU/00_START_HERE_GEMINI_PROJECT_DOSSIER.md": {
       "id": "1J_z2jS5Ox8-tWq274uFYGGQZtD6wFRDH",
@@ -72,8 +73,8 @@
     "1LFPRTjsoRX9TtVjX7Hi2bA0quaJ8DlQk/LavaGamingDashboard_SourceCode_Only.zip": {
       "id": "1eOPkPGvTJK9SIcVj6O9pzT-Ehl_Gr1Lj",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\LavaGamingDashboard_SourceCode_Only.zip",
-      "size_kb": 323.345703125,
-      "mtime": 1795433296.8634522
+      "size_kb": 329.107421875,
+      "mtime": 1795445655.6109045
     },
     "1LFPRTjsoRX9TtVjX7Hi2bA0quaJ8DlQk/LavaGamingDashboard_Complete_Source_Clean.zip": {
       "id": "14iinQqNGkcUr0ZzPRIwPgmytgxdqKEoa",
@@ -179,14 +180,14 @@
     "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/OverlayService.java": {
       "id": "1r2Pd3zxRnyflFydZS18Wc8ywPqSKt0P0",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\src\\main\\java\\com\\rk\\lavadashboard\\OverlayService.java",
-      "size_kb": 94.45703125,
-      "mtime": 1795429982.1814537
+      "size_kb": 96.0634765625,
+      "mtime": 1795442201.9697604
     },
     "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/PerformanceGovernor.java": {
       "id": "1Opd1uuzOdJ10fsovaphykaRPPWFdlJi_",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\src\\main\\java\\com\\rk\\lavadashboard\\PerformanceGovernor.java",
-      "size_kb": 27.5341796875,
-      "mtime": 1795364037.2981343
+      "size_kb": 27.6591796875,
+      "mtime": 1795436497.9226632
     },
     "1QhQcBN16FqB3a8TaKQ5gGmUR-vgmzNah/RedMagicBottomBar.java": {
       "id": "1XhX5Qar8rBpFlLzAUh84-FLjxInWjZDE",
@@ -287,8 +288,8 @@
     "1hpGfjp1rkeUsYMTQCgJDOk6Qbokf4_JZ/SurfaceFlingerFpsMonitor.java": {
       "id": "1PK1rxjun6r_cJo46liPZTXjV8Re3g20J",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\src\\main\\java\\com\\rk\\lavadashboard\\telemetry\\engine\\SurfaceFlingerFpsMonitor.java",
-      "size_kb": 9.3134765625,
-      "mtime": 1795297594.6757348
+      "size_kb": 9.5029296875,
+      "mtime": 1795445341.8053048
     },
     "1hpGfjp1rkeUsYMTQCgJDOk6Qbokf4_JZ/ThermalNodeScanner.java": {
       "id": "1LS2UwTAwDfebbjpTiTNhnfFm8qL99byY",
@@ -516,14 +517,14 @@
     "1r2yT34FL7jUVU-djSPj6jyih_bh5ODTs/app-debug-latest.apk": {
       "id": "1j1_J5MaXIoWHTitQmrh99de8JggjNGn-",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
-      "size_kb": 10834.4521484375,
-      "mtime": 1795433256.9698231
+      "size_kb": 10838.083984375,
+      "mtime": 1795445424.1252797
     },
     "1CRya9Z9CRguFYg_ZdxVHQ4hfweWGoeb1/app-debug-latest.apk": {
       "id": "156YAQObACcqHP3xS9EwoYvTT__Thk7LU",
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
-      "size_kb": 10834.4521484375,
-      "mtime": 1795433256.9698231
+      "size_kb": 10838.083984375,
+      "mtime": 1795445424.1252797
     },
     "1uZj1lA_zAOoVg1bV_XcGS5Hst6qLYjOW/HapticEngine.java": {
       "id": "12soLV9JNoshUysSGg6Kxz6q72FjAbDWn",
@@ -548,6 +549,12 @@
       "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\src\\main\\java\\com\\rk\\lavadashboard\\ui\\DualWingCockpitView.java",
       "size_kb": 32.9462890625,
       "mtime": 1795429548.0078623
+    },
+    "16wUNmayYhoD5tjoJWqn1p5u5DC96bCdT/GameExitStateRestorer.java": {
+      "id": "15mK_Wg_WlZvmk_Ar45H9beIXDETfZh8Q",
+      "path": "C:\\Users\\Rakib_RK007\\Downloads\\LavaGamingDashboard\\app\\src\\main\\java\\com\\rk\\lavadashboard\\service\\GameExitStateRestorer.java",
+      "size_kb": 12.13671875,
+      "mtime": 1795443331.1748831
     }
   }
 }
