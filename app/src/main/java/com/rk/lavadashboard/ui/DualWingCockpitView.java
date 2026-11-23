@@ -1,0 +1,741 @@
+package com.rk.lavadashboard.ui;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
+import com.rk.lavadashboard.haptics.HapticEngine;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * RedMagic-inspired Dual-Wing In-Game Cockpit Overlay:
+ * - Left Slanted Wing: Utility bar, Live Dimensity 7300 CPU GHz gauge, Performance Mode pill,
+ *                      vertical segmented Brightness slider, and Quick Plugin cards.
+ * - Center Open Window: Transparent view of live game; tap anywhere to collapse smoothly.
+ * - Right Slanted Wing: Floating App bubbles (Notes, Browser, Collapse), Live FPS gauge,
+ *                       DND Shield pill, vertical segmented Volume slider, and 2-column Quick Toggle Grid.
+ * - Bottom Capsule: Live time, battery %, battery temp, and network speed readout.
+ */
+public class DualWingCockpitView extends FrameLayout {
+
+    public interface CockpitActionListener {
+        void onDismissRequested();
+        void onOpenHome();
+        void onOpenPlugins();
+        void onOpenSettings();
+        void onCyclePerformanceMode();
+        void onToggleCrosshair();
+        void onOpenAudioEq();
+        void onOpenGamingDpi();
+        void onToggleNotes();
+        void onToggleBrowser();
+        void onToggleDnd();
+        void onToggleNetShield();
+        void onToggleAntiDim();
+        void onToggleTouchLock();
+        void onTriggerClutchSnap();
+        void onToggleMuteCalls();
+        void onTriggerRamClean();
+    }
+
+    private final CockpitActionListener listener;
+    private SlantedWingContainer leftWing;
+    private SlantedWingContainer rightWing;
+    private TextView bottomTelemetryPill;
+
+    private CockpitDiscGauge cpuGauge;
+    private CockpitDiscGauge fpsGauge;
+    private TextView btnPerfMode;
+    private TextView btnDndMode;
+
+    private TextView tileCrosshair;
+    private TextView tileAudioEq;
+    private TextView tileDpi;
+
+    private TextView tileNetShield;
+    private TextView tileAntiDim;
+    private TextView tileTouchLock;
+    private TextView tileClutchSnap;
+    private TextView tileMuteCalls;
+    private TextView tileRamClean;
+
+    private SegmentedVerticalSlider brightnessSlider;
+    private SegmentedVerticalSlider volumeSlider;
+
+    private ValueAnimator rgbAnimator;
+    private float rgbHue = 0f;
+    private final SimpleDateFormat clockFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
+
+    public DualWingCockpitView(Context context, CockpitActionListener listener) {
+        super(context);
+        this.listener = listener;
+        buildCockpitUi(context);
+    }
+
+    private void buildCockpitUi(Context ctx) {
+        setBackgroundColor(Color.argb(65, 0, 0, 0));
+
+        // Center tap-to-dismiss backdrop
+        View dismissLayer = new View(ctx);
+        dismissLayer.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).tick();
+            if (listener != null) listener.onDismissRequested();
+        });
+        addView(dismissLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int wingW = Math.max(dp(235), Math.min(dp(310), (int) (screenW * 0.34f)));
+
+        // =====================================================================
+        // LEFT WING (Performance + CPU Gauge + Brightness + Plugins)
+        // =====================================================================
+        leftWing = new SlantedWingContainer(ctx, true);
+        leftWing.setOrientation(LinearLayout.VERTICAL);
+        leftWing.setPadding(dp(12), dp(10), dp(22), dp(10));
+        leftWing.setClickable(true); // Prevent clicks from passing to dismissLayer
+
+        // Top Mini Utility Row
+        LinearLayout leftTopBar = new LinearLayout(ctx);
+        leftTopBar.setOrientation(LinearLayout.HORIZONTAL);
+        leftTopBar.setGravity(Gravity.CENTER_VERTICAL);
+        leftTopBar.addView(buildCircleIconBtn(ctx, "⌂", () -> { if (listener != null) listener.onOpenHome(); }), circleBtnLp(ctx, 6));
+        leftTopBar.addView(buildCircleIconBtn(ctx, "◈", () -> { if (listener != null) listener.onOpenPlugins(); }), circleBtnLp(ctx, 6));
+        leftTopBar.addView(buildCircleIconBtn(ctx, "⚙", () -> { if (listener != null) listener.onOpenSettings(); }), circleBtnLp(ctx, 0));
+        leftWing.addView(leftTopBar);
+
+        // Middle Split: Plugin Cards (Left) + CPU Disc Gauge & Brightness Slider (Right inner edge)
+        LinearLayout leftBody = new LinearLayout(ctx);
+        leftBody.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams leftBodyLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, 0, 1f);
+        leftBodyLp.topMargin = dp(8);
+
+        // Quick Plugins Column
+        LinearLayout pluginsCol = new LinearLayout(ctx);
+        pluginsCol.setOrientation(LinearLayout.VERTICAL);
+        pluginsCol.setGravity(Gravity.CENTER_VERTICAL);
+
+        tileCrosshair = buildPluginTile(ctx, "⊕ Crosshair", () -> { if (listener != null) listener.onToggleCrosshair(); });
+        tileAudioEq = buildPluginTile(ctx, "ılı Audio EQ", () -> { if (listener != null) listener.onOpenAudioEq(); });
+        tileDpi = buildPluginTile(ctx, "▣ Gaming DPI", () -> { if (listener != null) listener.onOpenGamingDpi(); });
+
+        pluginsCol.addView(tileCrosshair, tileLp(ctx, 6));
+        pluginsCol.addView(tileAudioEq, tileLp(ctx, 6));
+        pluginsCol.addView(tileDpi, tileLp(ctx, 0));
+        leftBody.addView(pluginsCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.52f));
+
+        // Inner Edge: CPU GHz Gauge + Mode Pill + Brightness Slider
+        LinearLayout leftInnerCol = new LinearLayout(ctx);
+        leftInnerCol.setOrientation(LinearLayout.VERTICAL);
+        leftInnerCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        leftInnerCol.setPadding(dp(6), 0, 0, 0);
+
+        cpuGauge = new CockpitDiscGauge(ctx, "CPU", "-- GHz");
+        leftInnerCol.addView(cpuGauge, new LinearLayout.LayoutParams(dp(86), dp(66)));
+
+        btnPerfMode = buildModePill(ctx, "BALANCED", () -> { if (listener != null) listener.onCyclePerformanceMode(); });
+        LinearLayout.LayoutParams pmLp = new LinearLayout.LayoutParams(dp(84), dp(26));
+        pmLp.topMargin = dp(4);
+        pmLp.bottomMargin = dp(6);
+        leftInnerCol.addView(btnPerfMode, pmLp);
+
+        brightnessSlider = new SegmentedVerticalSlider(ctx, "☀", readCurrentBrightnessNorm(ctx), norm -> applyBrightness(ctx, norm));
+        leftInnerCol.addView(brightnessSlider, new LinearLayout.LayoutParams(dp(34), 0, 1f));
+
+        leftBody.addView(leftInnerCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.48f));
+        leftWing.addView(leftBody, leftBodyLp);
+
+        addView(leftWing, new LayoutParams(wingW, LayoutParams.MATCH_PARENT, Gravity.START));
+
+        // =====================================================================
+        // RIGHT WING (Floating Apps + FPS Gauge + Volume + 2-Col Quick Toggles)
+        // =====================================================================
+        rightWing = new SlantedWingContainer(ctx, false);
+        rightWing.setOrientation(LinearLayout.VERTICAL);
+        rightWing.setPadding(dp(22), dp(10), dp(12), dp(10));
+        rightWing.setClickable(true);
+
+        // Top Floating Apps + Collapse Row
+        LinearLayout rightTopBar = new LinearLayout(ctx);
+        rightTopBar.setOrientation(LinearLayout.HORIZONTAL);
+        rightTopBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        rightTopBar.addView(buildCircleIconBtn(ctx, "✎", () -> { if (listener != null) listener.onToggleNotes(); }), circleBtnLp(ctx, 6));
+        rightTopBar.addView(buildCircleIconBtn(ctx, "🌐", () -> { if (listener != null) listener.onToggleBrowser(); }), circleBtnLp(ctx, 6));
+        rightTopBar.addView(buildCircleIconBtn(ctx, "✕", () -> { if (listener != null) listener.onDismissRequested(); }), circleBtnLp(ctx, 0));
+        rightWing.addView(rightTopBar);
+
+        // Middle Split: FPS Gauge & Volume Slider (Left inner edge) + 2-Col Quick Toggle Grid (Right)
+        LinearLayout rightBody = new LinearLayout(ctx);
+        rightBody.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rightBodyLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, 0, 1f);
+        rightBodyLp.topMargin = dp(8);
+
+        // Inner Edge: FPS Gauge + DND Pill + Media Volume Slider
+        LinearLayout rightInnerCol = new LinearLayout(ctx);
+        rightInnerCol.setOrientation(LinearLayout.VERTICAL);
+        rightInnerCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        rightInnerCol.setPadding(0, 0, dp(6), 0);
+
+        fpsGauge = new CockpitDiscGauge(ctx, "FPS", "--");
+        rightInnerCol.addView(fpsGauge, new LinearLayout.LayoutParams(dp(86), dp(66)));
+
+        btnDndMode = buildModePill(ctx, "DND: ON", () -> { if (listener != null) listener.onToggleDnd(); });
+        LinearLayout.LayoutParams dndLp = new LinearLayout.LayoutParams(dp(84), dp(26));
+        dndLp.topMargin = dp(4);
+        dndLp.bottomMargin = dp(6);
+        rightInnerCol.addView(btnDndMode, dndLp);
+
+        volumeSlider = new SegmentedVerticalSlider(ctx, "♪", readCurrentVolumeNorm(ctx), norm -> applyVolume(ctx, norm));
+        rightInnerCol.addView(volumeSlider, new LinearLayout.LayoutParams(dp(34), 0, 1f));
+
+        rightBody.addView(rightInnerCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.44f));
+
+        // 2-Column Quick Toggle Grid (6 Verified Real Controls)
+        LinearLayout gridCol = new LinearLayout(ctx);
+        gridCol.setOrientation(LinearLayout.VERTICAL);
+        gridCol.setGravity(Gravity.CENTER_VERTICAL);
+
+        tileNetShield = buildGridToggle(ctx, "⇅\nNet Shield", () -> { if (listener != null) listener.onToggleNetShield(); });
+        tileAntiDim = buildGridToggle(ctx, "☀\nAnti-Dim", () -> { if (listener != null) listener.onToggleAntiDim(); });
+        tileTouchLock = buildGridToggle(ctx, "🔒\nTouch Lock", () -> { if (listener != null) listener.onToggleTouchLock(); });
+        tileClutchSnap = buildGridToggle(ctx, "📷\nClutch Snap", () -> { if (listener != null) listener.onTriggerClutchSnap(); });
+        tileMuteCalls = buildGridToggle(ctx, "✆\nMute Calls", () -> { if (listener != null) listener.onToggleMuteCalls(); });
+        tileRamClean = buildGridToggle(ctx, "🧹\nRAM Clean", () -> { if (listener != null) listener.onTriggerRamClean(); });
+
+        gridCol.addView(buildToggleRow(ctx, tileNetShield, tileAntiDim), tileLp(ctx, 6));
+        gridCol.addView(buildToggleRow(ctx, tileTouchLock, tileClutchSnap), tileLp(ctx, 6));
+        gridCol.addView(buildToggleRow(ctx, tileMuteCalls, tileRamClean), tileLp(ctx, 0));
+
+        rightBody.addView(gridCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.56f));
+        rightWing.addView(rightBody, rightBodyLp);
+
+        addView(rightWing, new LayoutParams(wingW, LayoutParams.MATCH_PARENT, Gravity.END));
+
+        // =====================================================================
+        // BOTTOM CENTER TELEMETRY CAPSULE
+        // =====================================================================
+        bottomTelemetryPill = new TextView(ctx);
+        bottomTelemetryPill.setText("LAVA TURBO  •  --:--  •  --%  •  --°C  •  0 KB/s");
+        bottomTelemetryPill.setTextSize(10f);
+        bottomTelemetryPill.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        bottomTelemetryPill.setTextColor(ThemeManager.getTextPrimary(ctx));
+        bottomTelemetryPill.setPadding(dp(14), dp(5), dp(14), dp(5));
+        bottomTelemetryPill.setSingleLine(true);
+
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setColor(Color.argb(215,
+                Color.red(ThemeManager.getSurfaceColor(ctx)),
+                Color.green(ThemeManager.getSurfaceColor(ctx)),
+                Color.blue(ThemeManager.getSurfaceColor(ctx))));
+        pillBg.setCornerRadius(dp(16));
+        pillBg.setStroke(dp(1), ThemeManager.getAccentColor(ctx));
+        bottomTelemetryPill.setBackground(pillBg);
+
+        LayoutParams pillLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        pillLp.bottomMargin = dp(10);
+        addView(bottomTelemetryPill, pillLp);
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Telemetry & Toggle State Updates (Called from OverlayService)
+    // -------------------------------------------------------------------------
+
+    public void updateTelemetry(String cpuGhzText, int fpsValue, int batteryPct, float tempC, String netSpeedText, String perfModeLabel) {
+        if (cpuGauge != null) cpuGauge.setValueText(cpuGhzText);
+        if (fpsGauge != null) fpsGauge.setValueText(fpsValue > 0 ? (fpsValue + " FPS") : "--");
+        if (btnPerfMode != null && perfModeLabel != null) btnPerfMode.setText(perfModeLabel);
+        if (bottomTelemetryPill != null) {
+            String timeStr = clockFmt.format(new Date());
+            String line = String.format(Locale.US, "LAVA TURBO  •  %s  •  %d%%  •  %.1f°C  •  %s",
+                    timeStr, batteryPct, tempC, netSpeedText != null ? netSpeedText : "0 KB/s");
+            bottomTelemetryPill.setText(line);
+        }
+    }
+
+    public void updateToggleStates(boolean crosshair, boolean eqOn, boolean dndOn, boolean netShield, boolean antiDim, boolean touchLock, boolean muteCalls) {
+        styleTile(tileCrosshair, crosshair);
+        styleTile(tileAudioEq, eqOn);
+        styleTile(tileNetShield, netShield);
+        styleTile(tileAntiDim, antiDim);
+        styleTile(tileTouchLock, touchLock);
+        styleTile(tileMuteCalls, muteCalls);
+        if (btnDndMode != null) {
+            btnDndMode.setText(dndOn ? "DND: ON" : "NOTIFY: STD");
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Gemini-Style Spring Open / Close Animations & RGB Ticker
+    // -------------------------------------------------------------------------
+
+    public void animateOpen() {
+        post(() -> {
+            float lw = leftWing.getWidth() > 0 ? leftWing.getWidth() : dp(260);
+            float rw = rightWing.getWidth() > 0 ? rightWing.getWidth() : dp(260);
+
+            leftWing.setTranslationX(-lw);
+            rightWing.setTranslationX(rw);
+            bottomTelemetryPill.setTranslationY(dp(28));
+            bottomTelemetryPill.setAlpha(0f);
+
+            SpringAnimation leftSpring = new SpringAnimation(leftWing, DynamicAnimation.TRANSLATION_X, 0f);
+            leftSpring.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+            leftSpring.start();
+
+            SpringAnimation rightSpring = new SpringAnimation(rightWing, DynamicAnimation.TRANSLATION_X, 0f);
+            rightSpring.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+            rightSpring.start();
+
+            bottomTelemetryPill.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(220)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+
+            startRgbIfNeeded();
+        });
+    }
+
+    public void animateClose(Runnable onClosed) {
+        stopRgb();
+        float lw = leftWing.getWidth() > 0 ? leftWing.getWidth() : dp(260);
+        float rw = rightWing.getWidth() > 0 ? rightWing.getWidth() : dp(260);
+
+        leftWing.animate().translationX(-lw).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+        rightWing.animate().translationX(rw).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+        bottomTelemetryPill.animate().alpha(0f).translationY(dp(20)).setDuration(140).start();
+        animate().alpha(0f).setDuration(165).withEndAction(() -> {
+            if (onClosed != null) onClosed.run();
+        }).start();
+    }
+
+    private void startRgbIfNeeded() {
+        stopRgb();
+        if (!ThemeManager.isRgbTheme(getContext())) return;
+        rgbAnimator = ThemeManager.createRgbHueAnimator(getContext(), a -> {
+            rgbHue = (float) a.getAnimatedValue();
+            leftWing.setRgbHue(rgbHue);
+            rightWing.setRgbHue(rgbHue);
+            cpuGauge.setRgbHue(rgbHue);
+            fpsGauge.setRgbHue(rgbHue);
+            brightnessSlider.setRgbHue(rgbHue);
+            volumeSlider.setRgbHue(rgbHue);
+        });
+        rgbAnimator.start();
+    }
+
+    private void stopRgb() {
+        if (rgbAnimator != null) {
+            rgbAnimator.cancel();
+            rgbAnimator = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        stopRgb();
+        super.onDetachedFromWindow();
+    }
+
+    // -------------------------------------------------------------------------
+    // Real Hardware Sliders (System Brightness & Media Volume)
+    // -------------------------------------------------------------------------
+
+    private float readCurrentBrightnessNorm(Context ctx) {
+        try {
+            int val = Settings.System.getInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+            return Math.max(0.05f, Math.min(1f, val / 255f));
+        } catch (Throwable t) {
+            return 0.5f;
+        }
+    }
+
+    private void applyBrightness(Context ctx, float norm) {
+        try {
+            if (!Settings.System.canWrite(ctx)) {
+                Toast.makeText(ctx, "Grant Modify System Settings to adjust brightness", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int level = Math.max(12, Math.min(255, Math.round(norm * 255f)));
+            Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+            Settings.System.putInt(ctx.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, level);
+        } catch (Throwable ignored) {}
+    }
+
+    private float readCurrentVolumeNorm(Context ctx) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return 0.5f;
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            return Math.max(0f, Math.min(1f, cur / (float) max));
+        } catch (Throwable t) {
+            return 0.5f;
+        }
+    }
+
+    private void applyVolume(Context ctx, float norm) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            int target = Math.max(0, Math.min(max, Math.round(norm * max)));
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+        } catch (Throwable ignored) {}
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Component Builders
+    // -------------------------------------------------------------------------
+
+    private View buildCircleIconBtn(Context ctx, String glyph, Runnable onClick) {
+        TextView btn = new TextView(ctx);
+        btn.setText(glyph);
+        btn.setTextSize(14f);
+        btn.setTextColor(ThemeManager.getTextPrimary(ctx));
+        btn.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(ThemeManager.getCardBackgroundColor(ctx));
+        bg.setStroke(dp(1), ThemeManager.getCardBorderColor(ctx));
+        btn.setBackground(bg);
+        btn.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
+            onClick.run();
+        });
+        return btn;
+    }
+
+    private LinearLayout.LayoutParams circleBtnLp(Context ctx, int rightMarginDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        lp.rightMargin = dp(rightMarginDp);
+        return lp;
+    }
+
+    private TextView buildPluginTile(Context ctx, String label, Runnable onClick) {
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextSize(10.5f);
+        tv.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        tv.setTextColor(ThemeManager.getTextPrimary(ctx));
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setPadding(dp(10), dp(10), dp(8), dp(10));
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        styleTile(tv, false);
+        tv.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
+            onClick.run();
+        });
+        return tv;
+    }
+
+    private TextView buildGridToggle(Context ctx, String label, Runnable onClick) {
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextSize(9.5f);
+        tv.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        tv.setTextColor(ThemeManager.getTextPrimary(ctx));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+        styleTile(tv, false);
+        tv.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
+            onClick.run();
+        });
+        return tv;
+    }
+
+    private LinearLayout buildToggleRow(Context ctx, View left, View right) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        lLp.rightMargin = dp(5);
+        row.addView(left, lLp);
+        row.addView(right, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        return row;
+    }
+
+    private LinearLayout.LayoutParams tileLp(Context ctx, int bottomMarginDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(bottomMarginDp);
+        return lp;
+    }
+
+    private TextView buildModePill(Context ctx, String label, Runnable onClick) {
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextSize(9.5f);
+        tv.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        tv.setTextColor(ThemeManager.getOnAccentTextColor(ctx));
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(ThemeManager.getAccentColor(ctx));
+        bg.setCornerRadius(dp(12));
+        tv.setBackground(bg);
+        tv.setOnClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
+            onClick.run();
+        });
+        return tv;
+    }
+
+    private void styleTile(TextView tv, boolean active) {
+        if (tv == null) return;
+        Context ctx = getContext();
+        int accent = ThemeManager.getAccentColor(ctx);
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        bg.setColor(active ? Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent)) : cardBg);
+        bg.setStroke(dp(active ? 1.5f : 1f), active ? accent : border);
+        tv.setBackground(bg);
+        tv.setTextColor(active ? accent : ThemeManager.getTextPrimary(ctx));
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    // =========================================================================
+    // Custom Slanted Cockpit Wing Backdrop (Canvas Chamfered Rail)
+    // =========================================================================
+    private static final class SlantedWingContainer extends LinearLayout {
+        private final boolean isLeftWing;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint railPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path wingPath = new Path();
+        private float rgbHue = 0f;
+
+        SlantedWingContainer(Context context, boolean isLeftWing) {
+            super(context);
+            this.isLeftWing = isLeftWing;
+            setWillNotDraw(false);
+            fillPaint.setStyle(Paint.Style.FILL);
+            railPaint.setStyle(Paint.Style.STROKE);
+            railPaint.setStrokeWidth(2.4f * context.getResources().getDisplayMetrics().density);
+        }
+
+        void setRgbHue(float hue) {
+            this.rgbHue = hue;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            Context ctx = getContext();
+            int surf = ThemeManager.getSurfaceColor(ctx);
+            int accent = ThemeManager.getDynamicThemeAccent(ctx, rgbHue);
+            float slant = w * 0.08f;
+
+            wingPath.reset();
+            if (isLeftWing) {
+                wingPath.moveTo(0, 0);
+                wingPath.lineTo(w - slant, 0);
+                wingPath.lineTo(w, h * 0.42f);
+                wingPath.lineTo(w - slant * 1.4f, h);
+                wingPath.lineTo(0, h);
+                wingPath.close();
+            } else {
+                wingPath.moveTo(slant, 0);
+                wingPath.lineTo(w, 0);
+                wingPath.lineTo(w, h);
+                wingPath.lineTo(slant * 1.4f, h);
+                wingPath.lineTo(0, h * 0.42f);
+                wingPath.close();
+            }
+
+            fillPaint.setColor(Color.argb(228, Color.red(surf), Color.green(surf), Color.blue(surf)));
+            canvas.drawPath(wingPath, fillPaint);
+
+            railPaint.setColor(accent);
+            canvas.drawPath(wingPath, railPaint);
+            super.onDraw(canvas);
+        }
+    }
+
+    // =========================================================================
+    // Custom 3D-Style Glowing Disc Telemetry Gauge (CPU GHz / Live FPS)
+    // =========================================================================
+    private static final class CockpitDiscGauge extends View {
+        private final String label;
+        private String valueText;
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint valuePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float rgbHue = 0f;
+
+        CockpitDiscGauge(Context ctx, String label, String initialValue) {
+            super(ctx);
+            this.label = label;
+            this.valueText = initialValue;
+            float d = ctx.getResources().getDisplayMetrics().density;
+
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(2f * d);
+
+            valuePaint.setTextAlign(Paint.Align.CENTER);
+            valuePaint.setTextSize(13.5f * d);
+            valuePaint.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+
+            labelPaint.setTextAlign(Paint.Align.CENTER);
+            labelPaint.setTextSize(9f * d);
+            labelPaint.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        }
+
+        void setValueText(String text) {
+            this.valueText = text != null ? text : "--";
+            invalidate();
+        }
+
+        void setRgbHue(float hue) {
+            this.rgbHue = hue;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            Context ctx = getContext();
+            int accent = ThemeManager.getDynamicThemeAccent(ctx, rgbHue);
+            float cx = w * 0.5f;
+            float discCy = h * 0.62f;
+            float rx = w * 0.42f;
+            float ry = h * 0.22f;
+
+            glowPaint.setShader(new RadialGradient(cx, discCy, rx,
+                    new int[]{Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent)), Color.TRANSPARENT},
+                    new float[]{0.2f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawOval(cx - rx, discCy - ry, cx + rx, discCy + ry, glowPaint);
+
+            ringPaint.setColor(accent);
+            canvas.drawOval(cx - rx * 0.85f, discCy - ry * 0.80f, cx + rx * 0.85f, discCy + ry * 0.80f, ringPaint);
+            ringPaint.setAlpha(120);
+            canvas.drawOval(cx - rx * 0.55f, discCy - ry * 0.50f, cx + rx * 0.55f, discCy + ry * 0.50f, ringPaint);
+
+            valuePaint.setColor(ThemeManager.getTextPrimary(ctx));
+            canvas.drawText(valueText, cx, h * 0.36f, valuePaint);
+
+            labelPaint.setColor(accent);
+            canvas.drawText(label, cx, h * 0.94f, labelPaint);
+        }
+    }
+
+    // =========================================================================
+    // Interactive Vertical Segmented Slider (Brightness & Media Volume)
+    // =========================================================================
+    private static final class SegmentedVerticalSlider extends View {
+        interface OnValueChanged {
+            void onChanged(float normalized);
+        }
+
+        private final String iconGlyph;
+        private final OnValueChanged callback;
+        private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float level;
+        private float rgbHue = 0f;
+
+        SegmentedVerticalSlider(Context ctx, String iconGlyph, float initialLevel, OnValueChanged callback) {
+            super(ctx);
+            this.iconGlyph = iconGlyph;
+            this.level = initialLevel;
+            this.callback = callback;
+            glyphPaint.setTextAlign(Paint.Align.CENTER);
+            glyphPaint.setTextSize(12f * ctx.getResources().getDisplayMetrics().density);
+        }
+
+        void setRgbHue(float hue) {
+            this.rgbHue = hue;
+            invalidate();
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                float usableH = Math.max(1f, getHeight() - 36f);
+                float norm = 1f - Math.max(0f, Math.min(1f, event.getY() / usableH));
+                level = norm;
+                if (callback != null) callback.onChanged(level);
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            Context ctx = getContext();
+            int accent = ThemeManager.getDynamicThemeAccent(ctx, rgbHue);
+            int inactive = ThemeManager.getCardBorderColor(ctx);
+            int segments = 12;
+            float topPad = 4f;
+            float bottomIconArea = 28f;
+            float usableH = Math.max(12f, h - topPad - bottomIconArea);
+            float step = usableH / segments;
+            float barH = Math.max(2f, step * 0.56f);
+
+            int filled = Math.round(level * segments);
+            for (int i = 0; i < segments; i++) {
+                int idxFromBottom = (segments - 1) - i;
+                float y = topPad + i * step;
+                float widthFrac = 0.45f + (0.50f * (idxFromBottom / (float) segments));
+                float bw = w * widthFrac;
+                float left = (w - bw) * 0.5f;
+                barPaint.setColor(idxFromBottom < filled ? accent : inactive);
+                canvas.drawRoundRect(left, y, left + bw, y + barH, 3f, 3f, barPaint);
+            }
+
+            glyphPaint.setColor(ThemeManager.getTextPrimary(ctx));
+            canvas.drawText(iconGlyph, w * 0.5f, h - 6f, glyphPaint);
+        }
+    }
+}
