@@ -61,6 +61,10 @@ public class GameTurboLaunchOverlay extends View {
         launchGameWithOverdrive(activity, packageName, gameTitle, gameIcon, null);
     }
 
+    public static void launchWithAnimation(Activity activity, String packageName, String gameTitle, Drawable gameIcon) {
+        launchGameWithOverdrive(activity, packageName, gameTitle, gameIcon, null);
+    }
+
     public static void launchGameWithOverdrive(Activity activity, String packageName, String gameTitle, Drawable gameIcon, Runnable onComplete) {
         if (activity == null || packageName == null) return;
 
