@@ -32,8 +32,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -323,11 +325,13 @@ private fun PluginLibraryScreen(
         // Two-Pane RedMagic Layout
         Row(modifier = Modifier.fillMaxSize()) {
             // Left Preview & Control Pane (~36%)
+            val leftScrollState = rememberScrollState()
             Column(
                 modifier = Modifier
                     .weight(0.36f)
                     .fillMaxHeight()
                     .background(surfaceColor.copy(alpha = 0.9f))
+                    .verticalScroll(leftScrollState)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -335,7 +339,7 @@ private fun PluginLibraryScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(112.dp)
+                        .height(96.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(bgColor)
                         .border(1.5.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
@@ -361,10 +365,15 @@ private fun PluginLibraryScreen(
                             color = textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = fontFamily
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(3.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             MiniBadge(selectedPlugin.scope, textSecondary, cardColor, borderColor, fontFamily)
                             MiniBadge(
                                 text = selectedPlugin.tierLabel,
