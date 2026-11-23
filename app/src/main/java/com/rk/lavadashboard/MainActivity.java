@@ -1156,20 +1156,47 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1.0f));
 
-        // Battery level readout
-        TextView tvBattery = new TextView(this);
+        // Theme-matched Battery Icon + Percentage Pill
+        int batLevel = 85;
+        boolean isCharging = false;
         try {
-            android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(BATTERY_SERVICE);
-            int batLevel = bm != null ? bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) : 85;
-            tvBattery.setText(batLevel + "%");
-        } catch (Throwable t) {
-            tvBattery.setText("100%");
-        }
-        tvBattery.setTextColor(textSecondary);
-        tvBattery.setTextSize(10.5f);
+            android.content.Intent batIntent = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (batIntent != null) {
+                int lvl = batIntent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = batIntent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                if (lvl >= 0 && scale > 0) batLevel = (lvl * 100) / scale;
+                int status = batIntent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                isCharging = (status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == android.os.BatteryManager.BATTERY_STATUS_FULL);
+            }
+        } catch (Throwable ignored) {}
+
+        LinearLayout batPill = new LinearLayout(this);
+        batPill.setOrientation(LinearLayout.HORIZONTAL);
+        batPill.setGravity(Gravity.CENTER_VERTICAL);
+        batPill.setPadding(dp(8), dp(4), dp(8), dp(4));
+        GradientDrawable batBg = new GradientDrawable();
+        batBg.setColor(cardBg);
+        batBg.setCornerRadius(dp(9));
+        batBg.setStroke(dp(1), border);
+        batPill.setBackground(batBg);
+
+        View batIcon = new ThemeBatteryIconView(this, batLevel, isCharging, accent, textSecondary);
+        LinearLayout.LayoutParams biLp = new LinearLayout.LayoutParams(dp(20), dp(11));
+        biLp.rightMargin = dp(5);
+        batPill.addView(batIcon, biLp);
+
+        TextView tvBattery = new TextView(this);
+        tvBattery.setText(batLevel + "%");
+        tvBattery.setTextColor(textPrimary);
+        tvBattery.setTextSize(10f);
         tvBattery.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
-        tvBattery.setPadding(dp(4), 0, dp(8), 0);
-        header.addView(tvBattery);
+        batPill.addView(tvBattery);
+
+        LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
+        batLp.rightMargin = dp(6);
+        header.addView(batPill, batLp);
 
         // View Mode Switch Button ([::] Reactor <-> 3D Carousel)
         TextView btnGridSwitch = buildHeaderActionPill("[::]", accent, cardBg, border);
@@ -1237,6 +1264,53 @@ public class MainActivity extends Activity {
         bg.setStroke(dp(1), strokeColor);
         tv.setBackground(bg);
         return tv;
+    }
+
+    private static final class ThemeBatteryIconView extends View {
+        private final int level;
+        private final int fillColor;
+        private final int strokeColor;
+        private final android.graphics.Paint strokePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint fillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF bodyRect = new android.graphics.RectF();
+
+        ThemeBatteryIconView(android.content.Context ctx, int level, boolean charging, int accentColor, int borderColor) {
+            super(ctx);
+            this.level = Math.max(0, Math.min(100, level));
+            this.fillColor = (this.level <= 15 && !charging) ? 0xFFFF5252 : accentColor;
+            this.strokeColor = borderColor;
+            float d = ctx.getResources().getDisplayMetrics().density;
+            strokePaint.setStyle(android.graphics.Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(1.3f * d);
+            fillPaint.setStyle(android.graphics.Paint.Style.FILL);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float capW = Math.max(2f, w * 0.11f);
+            float pad = strokePaint.getStrokeWidth();
+            float bodyRight = w - capW - pad;
+
+            strokePaint.setColor(strokeColor);
+            bodyRect.set(pad, pad, bodyRight, h - pad);
+            canvas.drawRoundRect(bodyRect, 3f, 3f, strokePaint);
+
+            fillPaint.setColor(strokeColor);
+            canvas.drawRoundRect(bodyRight + 1f, h * 0.28f, w - 0.5f, h * 0.72f, 2f, 2f, fillPaint);
+
+            float innerPad = pad + 1.5f;
+            float maxFillW = Math.max(0f, (bodyRight - innerPad) - innerPad);
+            float fillW = maxFillW * (level / 100f);
+            if (fillW > 1f) {
+                fillPaint.setColor(fillColor);
+                canvas.drawRoundRect(innerPad, innerPad, innerPad + fillW, h - innerPad, 1.5f, 1.5f, fillPaint);
+            }
+        }
     }
 
     private void setupRedMagicListeners() {
@@ -2169,11 +2243,9 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         GradientDrawable gd = new GradientDrawable();
-        int cardBg = ThemeManager.getCardBackgroundColor(this);
-        int border = (strokeColor != 0) ? strokeColor : ThemeManager.getCardBorderColor(this);
-        gd.setColor(cardBg);
+        gd.setColor(ThemeManager.getCardBackgroundColor(this));
         gd.setCornerRadius(dp(16));
-        gd.setStroke(strokeWidth > 0 ? strokeWidth : dp(1.2f), border);
+        gd.setStroke(strokeWidth > 0 ? strokeWidth : dp(1.2f), ThemeManager.getCardBorderColor(this));
         card.setBackground(gd);
         return card;
     }
@@ -2184,18 +2256,20 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, 0, 0, dp(10));
 
-        Cyber3DIconView icon = new Cyber3DIconView(this, iconType, primaryColor, secondaryColor);
+        int accent = ThemeManager.getAccentColor(this);
+        int secondary = ThemeManager.getAccentSecondary(this);
+        Cyber3DIconView icon = new Cyber3DIconView(this, iconType, accent, secondary);
         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         iLp.setMargins(0, 0, dp(10), 0);
         row.addView(icon, iLp);
 
         TextView tv = new TextView(this);
         tv.setText(title);
-        tv.setTextColor(0xFFE2F1F8);
+        tv.setTextColor(ThemeManager.getTextPrimary(this));
         tv.setTextSize(12.5f);
-        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
-
+        tv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        tv.setLetterSpacing(0.08f);
+        row.addView(tv);
         return row;
     }
 
@@ -2245,16 +2319,25 @@ public class MainActivity extends Activity {
 
     private void styleButton(Button btn, String text, int bgColor, int textColor) {
         if (btn == null) return;
+        int surface = ThemeManager.getSurfaceColor(this);
+        int border = ThemeManager.getCardBorderColor(this);
+        int accent = ThemeManager.getAccentColor(this);
+        int primaryText = ThemeManager.getTextPrimary(this);
+
         btn.setText(text);
-        btn.setTextColor(textColor);
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(0xFF1B252B);
-        gd.setCornerRadius(dp(10));
         btn.setAllCaps(false);
-        btn.setMinHeight(dp(48));
-        btn.setPadding(dp(10), dp(8), dp(10), dp(8));
-        btn.setTextColor(0xFFE1EEE8);
-        btn.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x334ADEAB), gd, null));
+        btn.setMinHeight(dp(44));
+        btn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        btn.setTextColor(primaryText);
+        btn.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(surface);
+        gd.setCornerRadius(dp(10));
+        gd.setStroke(dp(1), border);
+        int ripple = Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent));
+        btn.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(ripple), gd, null));
     }
 
     private LinearLayout.LayoutParams cardLayoutParams() {

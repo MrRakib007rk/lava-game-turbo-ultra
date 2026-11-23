@@ -163,10 +163,41 @@ public class RedMagicCarouselView extends FrameLayout {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (h > 0 && w > 0) {
-            tileHeight = Math.max(dp(146), Math.min(dp(208), (int) (h * 0.80f)));
-            tileWidth = Math.max(dp(150), Math.min(dp(200), (int) (tileHeight * 0.94f)));
-            tileSpacing = (int) (tileWidth * 0.90f);
+            tileHeight = Math.max(dp(118), Math.min(dp(224), (int) (h * 0.86f)));
+            tileWidth = Math.max(dp(132), Math.min(dp(224), (int) (tileHeight * 1.02f)));
+            tileSpacing = (int) (tileWidth * 0.92f);
             rebuildCards();
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (!cardViews.isEmpty()) {
+            for (View v : cardViews) {
+                if (v.getWidth() == 0 && tileWidth > 0 && tileHeight > 0) {
+                    v.measure(
+                        MeasureSpec.makeMeasureSpec(tileWidth, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(tileHeight, MeasureSpec.EXACTLY)
+                    );
+                    int cl = (getWidth() - tileWidth) / 2;
+                    int ct = (getHeight() - tileHeight) / 2;
+                    v.layout(cl, ct, cl + tileWidth, ct + tileHeight);
+                }
+            }
+            updateTileTransforms();
+        }
+    }
+
+    @Override
+    public void setVisibility(int visibility) {
+        super.setVisibility(visibility);
+        if (visibility == View.VISIBLE) {
+            if (cardViews.isEmpty() && getWidth() > 0 && getHeight() > 0) {
+                rebuildCards();
+            }
+            requestLayout();
+            post(this::updateTileTransforms);
         }
     }
 
@@ -271,10 +302,14 @@ public class RedMagicCarouselView extends FrameLayout {
         int textPrimary = ThemeManager.getTextPrimary(ctx);
         int textSecondary = ThemeManager.getTextSecondary(ctx);
 
+        int pad = Math.max(dp(6), Math.min(dp(12), (int) (tileHeight * 0.06f)));
+        int iconSize = Math.max(dp(34), Math.min(dp(56), (int) (tileHeight * 0.28f)));
+        int btnH = Math.max(dp(26), Math.min(dp(36), (int) (tileHeight * 0.19f)));
+
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setPadding(dp(12), dp(14), dp(12), dp(10));
+        tile.setPadding(pad, pad, pad, pad);
 
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -300,9 +335,8 @@ public class RedMagicCarouselView extends FrameLayout {
         });
         icon.setClipToOutline(true);
         icon.setElevation(dp(4));
-        int iconSize = dp(64);
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
-        iconLp.bottomMargin = dp(10);
+        iconLp.bottomMargin = Math.max(dp(4), (int) (tileHeight * 0.04f));
         tile.addView(icon, iconLp);
 
         // Game Title
@@ -327,8 +361,12 @@ public class RedMagicCarouselView extends FrameLayout {
         genre.setSingleLine(true);
         LinearLayout.LayoutParams genreLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        genreLp.bottomMargin = dp(8);
+        genreLp.bottomMargin = dp(4);
         tile.addView(genre, genreLp);
+
+        // Flex spacer to push action row cleanly to bottom
+        View flexSpacer = new View(ctx);
+        tile.addView(flexSpacer, new LinearLayout.LayoutParams(1, 0, 1f));
 
         // Action Row (PLAY + Gear)
         LinearLayout actionRow = new LinearLayout(ctx);
@@ -337,7 +375,10 @@ public class RedMagicCarouselView extends FrameLayout {
 
         TextView btnPlay = new TextView(ctx);
         btnPlay.setText("▶ PLAY");
-        btnPlay.setTextSize(10.5f);
+        btnPlay.setIncludeFontPadding(false);
+        btnPlay.setTextSize(11.5f);
+        btnPlay.setSingleLine(true);
+        btnPlay.setEllipsize(TextUtils.TruncateAt.END);
         btnPlay.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         btnPlay.setTextColor(ThemeManager.getOnAccentTextColor(ctx));
         btnPlay.setGravity(Gravity.CENTER);
@@ -353,13 +394,14 @@ public class RedMagicCarouselView extends FrameLayout {
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).heavyClick();
             if (listener != null) listener.onGameLaunch(game);
         });
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, btnH, 1f);
         playLp.rightMargin = dp(6);
         actionRow.addView(btnPlay, playLp);
 
         TextView btnCfg = new TextView(ctx);
         btnCfg.setText("⚙");
-        btnCfg.setTextSize(13f);
+        btnCfg.setIncludeFontPadding(false);
+        btnCfg.setTextSize(14.5f);
         btnCfg.setTextColor(textPrimary);
         btnCfg.setGravity(Gravity.CENTER);
         GradientDrawable cfgBg = new GradientDrawable();
@@ -375,7 +417,8 @@ public class RedMagicCarouselView extends FrameLayout {
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
             if (listener != null) listener.onGameConfigure(game);
         });
-        actionRow.addView(btnCfg, new LinearLayout.LayoutParams(dp(32), dp(30)));
+        int cfgW = Math.max(dp(32), btnH);
+        actionRow.addView(btnCfg, new LinearLayout.LayoutParams(cfgW, btnH));
 
         tile.addView(actionRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
