@@ -23,6 +23,14 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
+import com.rk.lavadashboard.haptics.HapticEngine;
+import com.rk.lavadashboard.ui.AppConfigStore;
+import com.rk.lavadashboard.ui.ThemeManager;
+
 import java.util.Locale;
 
 /**
@@ -225,41 +233,46 @@ public class EsportsAudioEngine {
         final Dialog dialog = new Dialog(activityContext);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        int surface = ThemeManager.getSurfaceColor(activityContext);
+        int cardBg = ThemeManager.getCardBackgroundColor(activityContext);
+        int border = ThemeManager.getCardBorderColor(activityContext);
+        int accent = ThemeManager.getAccentColor(activityContext);
+        int textPrimary = ThemeManager.getTextPrimary(activityContext);
+        int textSecondary = ThemeManager.getTextSecondary(activityContext);
+
         LinearLayout root = new LinearLayout(activityContext);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activityContext, 20), dp(activityContext, 16), dp(activityContext, 20), dp(activityContext, 20));
+        root.setPadding(dp(activityContext, 18), dp(activityContext, 14), dp(activityContext, 18), dp(activityContext, 16));
 
-        // Dark cybernetic card background
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(activityContext, 14));
-        bg.setColor(0xFA0B0E14);
-        bg.setStroke(dp(activityContext, 1.5f), 0xFFFF3D00);
+        bg.setCornerRadius(dp(activityContext, 16));
+        bg.setColor(surface);
+        bg.setStroke(dp(activityContext, 1.5f), accent);
         root.setBackground(bg);
 
-        // 1. Header Row: Title & Close [X]
+        // 1. Header Row
         LinearLayout headerRow = new LinearLayout(activityContext);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(0, 0, 0, dp(activityContext, 12));
+        headerRow.setPadding(0, 0, 0, dp(activityContext, 10));
 
         TextView tvTitle = new TextView(activityContext);
-        tvTitle.setText("LAVA // 3D ESPORTS AUDIO ENGINE");
-        tvTitle.setTextColor(0xFFFFFFFF);
+        tvTitle.setText("LAVA // ESPORTS AUDIO EQUALIZER");
+        tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(14f);
-        tvTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        tvTitle.setLayoutParams(tLp);
-        headerRow.addView(tvTitle);
+        tvTitle.setLetterSpacing(0.08f);
+        tvTitle.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.BOLD));
+        headerRow.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
         TextView btnClose = new TextView(activityContext);
-        btnClose.setText("X");
-        btnClose.setTextColor(0xFFFF5252);
-        btnClose.setTextSize(18f);
-        btnClose.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        btnClose.setPadding(dp(activityContext, 8), dp(activityContext, 2), dp(activityContext, 4), dp(activityContext, 2));
+        btnClose.setText("✕");
+        btnClose.setTextColor(accent);
+        btnClose.setTextSize(16f);
+        btnClose.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.BOLD));
+        btnClose.setPadding(dp(activityContext, 10), dp(activityContext, 2), dp(activityContext, 4), dp(activityContext, 2));
         btnClose.setOnClickListener(v -> {
-            com.rk.lavadashboard.haptics.HapticEngine.getInstance(activityContext).click();
+            if (AppConfigStore.isHapticsEnabled(activityContext)) HapticEngine.getInstance(activityContext).click();
             dialog.dismiss();
         });
         headerRow.addView(btnClose);
@@ -273,28 +286,28 @@ public class EsportsAudioEngine {
 
         GradientDrawable swBg = new GradientDrawable();
         swBg.setShape(GradientDrawable.RECTANGLE);
-        swBg.setCornerRadius(dp(activityContext, 8));
-        swBg.setColor(0x33101826);
-        swBg.setStroke(dp(activityContext, 1), 0x44CE93D8);
+        swBg.setCornerRadius(dp(activityContext, 10));
+        swBg.setColor(cardBg);
+        swBg.setStroke(dp(activityContext, 1), border);
         masterRow.setBackground(swBg);
 
         TextView tvSwitchLabel = new TextView(activityContext);
-        tvSwitchLabel.setText("Lava 3D Footsteps & Spatial Engine");
-        tvSwitchLabel.setTextColor(0xFFE2F1F8);
-        tvSwitchLabel.setTextSize(11.5f);
-        tvSwitchLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        tvSwitchLabel.setLayoutParams(swLp);
-        masterRow.addView(tvSwitchLabel);
+        tvSwitchLabel.setText("Footsteps & Tactical Audio Equalizer");
+        tvSwitchLabel.setTextColor(textPrimary);
+        tvSwitchLabel.setTextSize(12f);
+        tvSwitchLabel.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.BOLD));
+        masterRow.addView(tvSwitchLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
         Switch swEnable = new Switch(activityContext);
         swEnable.setChecked(isAudioEnabled());
         swEnable.setOnCheckedChangeListener((btn, isChecked) -> {
-            com.rk.lavadashboard.haptics.HapticEngine.getInstance(activityContext).click();
+            if (AppConfigStore.isHapticsEnabled(activityContext)) HapticEngine.getInstance(activityContext).click();
             setAudioEnabled(isChecked);
+            AppConfigStore.setBoolean(activityContext, AppConfigStore.KEY_FOOTSTEPS_EQ, isChecked);
             if (isChecked) {
                 applyPreset(getCurrentPreset());
             }
+            Toast.makeText(activityContext, isChecked ? "Audio EQ: ACTIVE" : "Audio EQ: BYPASS", Toast.LENGTH_SHORT).show();
         });
         masterRow.addView(swEnable);
         masterRow.setClickable(true);
@@ -304,10 +317,11 @@ public class EsportsAudioEngine {
         // 3. Preset Selector Pills
         TextView tvPresets = new TextView(activityContext);
         tvPresets.setText("TACTICAL PRESETS");
-        tvPresets.setTextColor(0xFF00E5FF);
-        tvPresets.setTextSize(10.5f);
-        tvPresets.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvPresets.setPadding(0, dp(activityContext, 14), 0, dp(activityContext, 6));
+        tvPresets.setTextColor(accent);
+        tvPresets.setTextSize(10f);
+        tvPresets.setLetterSpacing(0.10f);
+        tvPresets.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.BOLD));
+        tvPresets.setPadding(0, dp(activityContext, 12), 0, dp(activityContext, 6));
         root.addView(tvPresets);
 
         LinearLayout presetRow = new LinearLayout(activityContext);
@@ -322,15 +336,17 @@ public class EsportsAudioEngine {
             Button b = new Button(activityContext);
             b.setText(labels[i]);
             b.setTextSize(10.5f);
-            b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            b.setAllCaps(false);
+            b.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.BOLD));
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, dp(activityContext, 36), 1.0f);
-            bLp.setMargins(dp(activityContext, 2), 0, dp(activityContext, 2), 0);
+            bLp.setMargins(dp(activityContext, 3), 0, dp(activityContext, 3), 0);
             b.setLayoutParams(bLp);
             presetButtons[i] = b;
 
-            final int finalI = i;
             b.setOnClickListener(v -> {
-                com.rk.lavadashboard.haptics.HapticEngine.getInstance(activityContext).click();
+                if (AppConfigStore.isHapticsEnabled(activityContext)) HapticEngine.getInstance(activityContext).click();
+                setAudioEnabled(true);
+                swEnable.setChecked(true);
                 applyPreset(pIndex);
                 updatePresetButtonStyles(presetButtons, getCurrentPreset(), activityContext);
                 Toast.makeText(activityContext, "Applied: " + getPresetName(pIndex), Toast.LENGTH_SHORT).show();
@@ -341,19 +357,15 @@ public class EsportsAudioEngine {
         updatePresetButtonStyles(presetButtons, getCurrentPreset(), activityContext);
         root.addView(presetRow);
 
-        // 4. Equalizer Frequency Band Explanation
+        // 4. Band Explanation
         TextView tvFootstepNote = new TextView(activityContext);
-        tvFootstepNote.setText("FOOTSTEP BOOST isolates footsteps, sliding & reloads in the 2.5kHz-4kHz frequency range while attenuating low-end rumbling to prevent audio masking.");
-        tvFootstepNote.setTextColor(0xFF90A4AE);
+        tvFootstepNote.setText("FOOTSTEP BOOST accentuates 2.5kHz–4kHz directional footsteps and reloads while reducing low-end bass masking.");
+        tvFootstepNote.setTextColor(textSecondary);
         tvFootstepNote.setTextSize(10.5f);
+        tvFootstepNote.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.NORMAL));
         tvFootstepNote.setLineSpacing(dp(activityContext, 2), 1.0f);
-        tvFootstepNote.setPadding(0, dp(activityContext, 12), 0, dp(activityContext, 12));
+        tvFootstepNote.setPadding(0, dp(activityContext, 10), 0, dp(activityContext, 2));
         root.addView(tvFootstepNote);
-
-        swEnable.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            setAudioEnabled(isChecked);
-            Toast.makeText(activityContext, isChecked ? "Footsteps Engine: ACTIVE" : "Footsteps Engine: BYPASS", Toast.LENGTH_SHORT).show();
-        });
 
         dialog.setContentView(root);
         if (dialog.getWindow() != null) {
@@ -366,24 +378,41 @@ public class EsportsAudioEngine {
             }
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             dialog.getWindow().setLayout(
-                    Math.min(dp(activityContext, 460), activityContext.getResources().getDisplayMetrics().widthPixels - dp(activityContext, 32)),
+                    Math.min(dp(activityContext, 480), activityContext.getResources().getDisplayMetrics().widthPixels - dp(activityContext, 32)),
                     ViewGroup.LayoutParams.WRAP_CONTENT
             );
         }
+
+        root.setScaleX(0.92f);
+        root.setScaleY(0.92f);
+        root.setAlpha(0f);
         dialog.show();
+
+        root.animate().alpha(1f).setDuration(180).start();
+        SpringAnimation sx = new SpringAnimation(root, DynamicAnimation.SCALE_X, 1f);
+        sx.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        sx.start();
+        SpringAnimation sy = new SpringAnimation(root, DynamicAnimation.SCALE_Y, 1f);
+        sy.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        sy.start();
     }
 
-    private static void updatePresetButtonStyles(Button[] buttons, int activePreset, Context ctx) {
+    private void updatePresetButtonStyles(Button[] buttons, int activePreset, Context ctx) {
         int[] presets = new int[]{PRESET_FOOTSTEPS, PRESET_CINEMATIC, PRESET_VOICE_CHAT, PRESET_BALANCED};
+        int accent = ThemeManager.getAccentColor(ctx);
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int textPrimary = ThemeManager.getTextPrimary(ctx);
+        int onAccent = ThemeManager.getOnAccentTextColor(ctx);
+
         for (int i = 0; i < buttons.length; i++) {
             boolean active = (presets[i] == activePreset);
-            GradientDrawable btnBg = new GradientDrawable();
-            btnBg.setShape(GradientDrawable.RECTANGLE);
-            btnBg.setCornerRadius(dp(ctx, 6));
-            btnBg.setColor(active ? 0xDDFF3D00 : 0x33101826);
-            btnBg.setStroke(dp(ctx, 1), active ? 0xFFFF1744 : 0x55546E7A);
-            buttons[i].setBackground(btnBg);
-            buttons[i].setTextColor(active ? Color.WHITE : 0xFFB0BEC5);
+            GradientDrawable d = new GradientDrawable();
+            d.setCornerRadius(dp(ctx, 9));
+            d.setColor(active ? accent : cardBg);
+            d.setStroke(dp(ctx, 1), active ? accent : border);
+            buttons[i].setBackground(d);
+            buttons[i].setTextColor(active ? onAccent : textPrimary);
         }
     }
 
