@@ -17,6 +17,8 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.rk.lavadashboard.ui.ThemeManager;
+
 public class FloatingNotesView extends LinearLayout {
     private static final String PREFS = "lava_gamer_notes";
     private static final String KEY_NOTE_CONTENT = "note_content";
@@ -41,46 +43,54 @@ public class FloatingNotesView extends LinearLayout {
     }
 
     private void initView() {
+        Context ctx = getContext();
+        int surface = ThemeManager.getSurfaceColor(ctx);
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int accent = ThemeManager.getAccentColor(ctx);
+        int textPrimary = ThemeManager.getTextPrimary(ctx);
+        int textSecondary = ThemeManager.getTextSecondary(ctx);
+
         setOrientation(VERTICAL);
         setPadding(dp(12), dp(10), dp(12), dp(10));
 
-        // Dark Cyan Cyber Background
+        // Theme-synced background
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF00D1520);
+        bg.setColor(surface);
         bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1.5f), 0xFF00E5FF);
+        bg.setStroke(dp(1.5f), accent);
         setBackground(bg);
 
         // Header Row (Title + Drag bar + Action Buttons)
-        LinearLayout header = new LinearLayout(getContext());
+        LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(0, 0, 0, dp(8));
 
-        TextView title = new TextView(getContext());
+        TextView title = new TextView(ctx);
         title.setText("GAMER NOTES");
-        title.setTextColor(0xFF00E5FF);
+        title.setTextColor(accent);
         title.setTextSize(11.5f);
-        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        title.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f);
         header.addView(title, titleLp);
 
-        TextView btnClear = new TextView(getContext());
+        TextView btnClear = new TextView(ctx);
         btnClear.setText("[ CLEAR ]");
-        btnClear.setTextColor(0xFFFFB74D);
+        btnClear.setTextColor(textSecondary);
         btnClear.setTextSize(10f);
-        btnClear.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        btnClear.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         btnClear.setPadding(dp(6), dp(2), dp(10), dp(2));
         btnClear.setOnClickListener(v -> {
             if (editNotes != null) editNotes.setText("");
         });
         header.addView(btnClear);
 
-        TextView btnClose = new TextView(getContext());
-        btnClose.setText("[  ]");
-        btnClose.setTextColor(0xFFFF5252);
-        btnClose.setTextSize(12f);
-        btnClose.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        TextView btnClose = new TextView(ctx);
+        btnClose.setText("✕");
+        btnClose.setTextColor(accent);
+        btnClose.setTextSize(14f);
+        btnClose.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         btnClose.setPadding(dp(6), dp(2), dp(4), dp(2));
         btnClose.setOnClickListener(v -> {
             if (onCloseCallback != null) onCloseCallback.run();
@@ -90,20 +100,20 @@ public class FloatingNotesView extends LinearLayout {
         addView(header);
 
         // Notes EditText
-        editNotes = new EditText(getContext());
-        editNotes.setTextColor(Color.WHITE);
-        editNotes.setHintTextColor(0xFF78909C);
+        editNotes = new EditText(ctx);
+        editNotes.setTextColor(textPrimary);
+        editNotes.setHintTextColor(textSecondary);
         editNotes.setHint("Write game strategy, ult timers, or codes...");
         editNotes.setTextSize(12f);
-        editNotes.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        editNotes.setTypeface(ThemeManager.getTypeface(ctx, Typeface.NORMAL));
         editNotes.setGravity(Gravity.TOP | Gravity.START);
         editNotes.setMinLines(5);
         editNotes.setMaxLines(9);
 
         GradientDrawable editBg = new GradientDrawable();
-        editBg.setColor(0x80080C12);
+        editBg.setColor(cardBg);
         editBg.setCornerRadius(dp(8));
-        editBg.setStroke(dp(1), 0x4000E5FF);
+        editBg.setStroke(dp(1), border);
         editNotes.setBackground(editBg);
         editNotes.setPadding(dp(8), dp(8), dp(8), dp(8));
 

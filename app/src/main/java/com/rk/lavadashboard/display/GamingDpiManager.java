@@ -296,8 +296,17 @@ public class GamingDpiManager {
         bodyRow.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f));
         root.addView(bodyRow, bodyLp);
 
-        dialog.setContentView(root);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(root);
+        dialog.setContentView(scroll);
+
         if (dialog.getWindow() != null) {
+            if (!(context instanceof android.app.Activity)) {
+                dialog.getWindow().setType(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+                        ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
+            }
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             int screenW = context.getResources().getDisplayMetrics().widthPixels;
             int modalW = Math.min((int) (screenW * 0.78f), dp(context, 600));
@@ -307,7 +316,9 @@ public class GamingDpiManager {
         root.setScaleX(0.92f);
         root.setScaleY(0.92f);
         root.setAlpha(0f);
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (Throwable ignored) {}
 
         root.animate().alpha(1f).setDuration(180).start();
         SpringAnimation sx = new SpringAnimation(root, DynamicAnimation.SCALE_X, 1f);

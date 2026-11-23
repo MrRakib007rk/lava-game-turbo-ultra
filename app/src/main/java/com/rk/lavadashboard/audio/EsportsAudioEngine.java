@@ -300,6 +300,10 @@ public class EsportsAudioEngine {
 
         Switch swEnable = new Switch(activityContext);
         swEnable.setChecked(isAudioEnabled());
+        int swAccent = ThemeManager.getAccentColor(activityContext);
+        swEnable.setThumbTintList(android.content.res.ColorStateList.valueOf(swAccent));
+        swEnable.setTrackTintList(android.content.res.ColorStateList.valueOf(
+                Color.argb(90, Color.red(swAccent), Color.green(swAccent), Color.blue(swAccent))));
         swEnable.setOnCheckedChangeListener((btn, isChecked) -> {
             if (AppConfigStore.isHapticsEnabled(activityContext)) HapticEngine.getInstance(activityContext).click();
             setAudioEnabled(isChecked);
@@ -367,7 +371,10 @@ public class EsportsAudioEngine {
         tvFootstepNote.setPadding(0, dp(activityContext, 10), 0, dp(activityContext, 2));
         root.addView(tvFootstepNote);
 
-        dialog.setContentView(root);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activityContext);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(root);
+        dialog.setContentView(scroll);
         if (dialog.getWindow() != null) {
             if (!(activityContext instanceof android.app.Activity)) {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
@@ -386,7 +393,9 @@ public class EsportsAudioEngine {
         root.setScaleX(0.92f);
         root.setScaleY(0.92f);
         root.setAlpha(0f);
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (Throwable ignored) {}
 
         root.animate().alpha(1f).setDuration(180).start();
         SpringAnimation sx = new SpringAnimation(root, DynamicAnimation.SCALE_X, 1f);

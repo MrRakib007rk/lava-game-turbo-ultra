@@ -47,6 +47,7 @@ import android.net.TrafficStats;
 import android.provider.Settings;
 import com.rk.lavadashboard.audio.EsportsAudioEngine;
 import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.ui.ThemeManager;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 import com.rk.lavadashboard.ui.AppConfigStore;
 import com.rk.lavadashboard.ui.DualWingCockpitView;
@@ -1264,38 +1265,54 @@ public class OverlayService extends Service {
 
             @Override
             public void onCyclePerformanceMode() {
-                PerformanceGovernor.cycleMode(OverlayService.this);
-                syncCockpitStates();
+                try {
+                    PerformanceGovernor.cycleMode(OverlayService.this);
+                    syncCockpitStates();
+                } catch (Throwable ignored) {}
             }
 
             @Override
             public void onToggleCrosshair() {
-                toggleCrosshair();
-                syncCockpitStates();
+                try {
+                    toggleCrosshair();
+                    syncCockpitStates();
+                } catch (Throwable ignored) {}
             }
 
             @Override
             public void onOpenAudioEq() {
                 dismissDualWingCockpit();
-                EsportsAudioEngine.showAudioEngineDialog(OverlayService.this);
+                mainHandler.postDelayed(() -> {
+                    try {
+                        EsportsAudioEngine.showAudioEngineDialog(OverlayService.this);
+                    } catch (Throwable ignored) {}
+                }, 190L);
             }
 
             @Override
             public void onOpenGamingDpi() {
                 dismissDualWingCockpit();
-                GamingDpiManager.showDpiSelectionDialog(OverlayService.this);
+                mainHandler.postDelayed(() -> {
+                    try {
+                        GamingDpiManager.showDpiSelectionDialog(OverlayService.this);
+                    } catch (Throwable ignored) {}
+                }, 190L);
             }
 
             @Override
             public void onToggleNotes() {
-                dismissDualWingCockpit();
-                toggleNotes();
+                try {
+                    dismissDualWingCockpit();
+                    toggleNotes();
+                } catch (Throwable ignored) {}
             }
 
             @Override
             public void onToggleBrowser() {
-                dismissDualWingCockpit();
-                toggleBrowser();
+                try {
+                    dismissDualWingCockpit();
+                    toggleBrowser();
+                } catch (Throwable ignored) {}
             }
 
             @Override
@@ -1343,8 +1360,10 @@ public class OverlayService extends Service {
 
             @Override
             public void onToggleTouchLock() {
-                toggleTouchLock();
-                syncCockpitStates();
+                try {
+                    toggleTouchLock();
+                    syncCockpitStates();
+                } catch (Throwable ignored) {}
             }
 
             @Override
@@ -1352,14 +1371,16 @@ public class OverlayService extends Service {
                 dismissDualWingCockpit();
                 if (bgHandler != null) {
                     bgHandler.postDelayed(() -> {
-                        PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
-                        if (pm.isElevated()) {
-                            String out = "/sdcard/Pictures/GameTurbo_Clutch_" + System.currentTimeMillis() + ".png";
-                            pm.executeShellCommand("screencap -p " + out);
-                            mainHandler.post(() -> Toast.makeText(OverlayService.this, "Clutch Snap saved to Pictures", Toast.LENGTH_SHORT).show());
-                        } else {
-                            mainHandler.post(() -> Toast.makeText(OverlayService.this, "Connect Shizuku/ADB for zero-popup Clutch Snap", Toast.LENGTH_SHORT).show());
-                        }
+                        try {
+                            PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                            if (pm.isElevated()) {
+                                String out = "/sdcard/Pictures/GameTurbo_Clutch_" + System.currentTimeMillis() + ".png";
+                                pm.executeShellCommand("screencap -p " + out);
+                                mainHandler.post(() -> Toast.makeText(OverlayService.this, "Clutch Snap saved to Pictures", Toast.LENGTH_SHORT).show());
+                            } else {
+                                mainHandler.post(() -> Toast.makeText(OverlayService.this, "Connect Shizuku/ADB for zero-popup Clutch Snap", Toast.LENGTH_SHORT).show());
+                            }
+                        } catch (Throwable ignored) {}
                     }, 220L);
                 }
             }
@@ -1376,7 +1397,8 @@ public class OverlayService extends Service {
             public void onTriggerRamClean() {
                 if (bgHandler != null) {
                     bgHandler.post(() -> {
-                        PerformanceGovernor.purgeBackgroundRam(OverlayService.this);
+                        PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                        if (pm.isElevated()) pm.executeShellCommand("am kill-all");
                         mainHandler.post(() -> Toast.makeText(OverlayService.this, "Background cache purged", Toast.LENGTH_SHORT).show());
                     });
                 }
@@ -1454,9 +1476,10 @@ public class OverlayService extends Service {
 
     private void updateEdgeHandleAppearance(int accentColor) {
         if (edgeHandleView == null) return;
+        int activeAccent = (accentColor == 0xFFFF1744) ? 0xFFFF1744 : ThemeManager.getAccentColor(this);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xEE0B0F16); // RedMagic stealth obsidian
-        bg.setStroke(dp(1.3f), accentColor != 0 ? accentColor : 0xFFFF1744);
+        bg.setColor(ThemeManager.getSurfaceColor(this));
+        bg.setStroke(dp(1.3f), activeAccent);
         float rad = dp(13);
         if (isDockedOnRightEdge) {
             bg.setCornerRadii(new float[]{rad, rad, 0, 0, 0, 0, rad, rad});
@@ -1468,7 +1491,7 @@ public class OverlayService extends Service {
         edgeHandleView.setBackground(bg);
         if (edgeHandleChevron != null) {
             edgeHandleChevron.setText(isDockedOnRightEdge ? "‹" : "›");
-            edgeHandleChevron.setTextColor(accentColor != 0 ? accentColor : 0xFFFF1744);
+            edgeHandleChevron.setTextColor(activeAccent);
         }
     }
 

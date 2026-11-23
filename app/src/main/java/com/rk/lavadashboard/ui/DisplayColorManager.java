@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -72,51 +73,59 @@ public class DisplayColorManager {
         }
     }
 
-    public static void showDisplayColorDialog(final Activity activity, final Runnable onColorChanged) {
-        final Dialog dialog = new Dialog(activity);
+    public static void showDisplayColorDialog(final Context context, final Runnable onColorChanged) {
+        if (context == null) return;
+        final Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        LinearLayout root = new LinearLayout(activity);
+        int surface = ThemeManager.getSurfaceColor(context);
+        int cardBg = ThemeManager.getCardBackgroundColor(context);
+        int border = ThemeManager.getCardBorderColor(context);
+        int accent = ThemeManager.getAccentColor(context);
+        int textPrimary = ThemeManager.getTextPrimary(context);
+        int textSecondary = ThemeManager.getTextSecondary(context);
+
+        LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 20), dp(activity, 16), dp(activity, 20), dp(activity, 20));
+        root.setPadding(dp(context, 20), dp(context, 16), dp(context, 20), dp(context, 20));
 
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(activity, 14));
-        bg.setColor(0xFA0B0E14);
-        bg.setStroke(dp(activity, 1.5f), 0xFF00E5FF);
+        bg.setCornerRadius(dp(context, 14));
+        bg.setColor(surface);
+        bg.setStroke(dp(context, 1.5f), accent);
         root.setBackground(bg);
 
         // Header
-        LinearLayout header = new LinearLayout(activity);
+        LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, dp(activity, 12));
+        header.setPadding(0, 0, 0, dp(context, 12));
 
-        TextView tvTitle = new TextView(activity);
+        TextView tvTitle = new TextView(context);
         tvTitle.setText("DISPLAY COLOR CALIBRATION");
-        tvTitle.setTextColor(Color.WHITE);
+        tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(13.5f);
-        tvTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvTitle.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
         header.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
-        TextView btnClose = new TextView(activity);
-        btnClose.setText("X");
-        btnClose.setTextColor(0xFFFF5252);
-        btnClose.setTextSize(18f);
-        btnClose.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        btnClose.setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 4), dp(activity, 2));
+        TextView btnClose = new TextView(context);
+        btnClose.setText("✕");
+        btnClose.setTextColor(accent);
+        btnClose.setTextSize(16f);
+        btnClose.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        btnClose.setPadding(dp(context, 8), dp(context, 2), dp(context, 4), dp(context, 2));
         btnClose.setOnClickListener(v -> dialog.dismiss());
         header.addView(btnClose);
         root.addView(header);
 
-        int currentMode = getCurrentSystemColorMode(activity);
-        TextView tvCurrent = new TextView(activity);
+        int currentMode = getCurrentSystemColorMode(context);
+        TextView tvCurrent = new TextView(context);
         tvCurrent.setText("ACTIVE: " + getColorModeName(currentMode));
-        tvCurrent.setTextColor(0xFF00E676);
+        tvCurrent.setTextColor(accent);
         tvCurrent.setTextSize(11f);
-        tvCurrent.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvCurrent.setPadding(0, 0, 0, dp(activity, 14));
+        tvCurrent.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
+        tvCurrent.setPadding(0, 0, 0, dp(context, 14));
         root.addView(tvCurrent);
 
         int[] modes = new int[]{
@@ -142,39 +151,40 @@ public class DisplayColorManager {
             final int m = modes[i];
             boolean selected = (m == currentMode);
 
-            LinearLayout item = new LinearLayout(activity);
+            LinearLayout item = new LinearLayout(context);
             item.setOrientation(LinearLayout.VERTICAL);
-            item.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+            item.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
 
             GradientDrawable iBg = new GradientDrawable();
             iBg.setShape(GradientDrawable.RECTANGLE);
-            iBg.setCornerRadius(dp(activity, 8));
-            iBg.setColor(selected ? 0x3300E5FF : 0x22121722);
-            iBg.setStroke(dp(activity, 1), selected ? 0xFF00E5FF : 0x442A364F);
+            iBg.setCornerRadius(dp(context, 8));
+            int selBg = Color.argb(48, Color.red(accent), Color.green(accent), Color.blue(accent));
+            iBg.setColor(selected ? selBg : cardBg);
+            iBg.setStroke(dp(context, 1), selected ? accent : border);
             item.setBackground(iBg);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             );
-            lp.setMargins(0, 0, 0, dp(activity, 8));
+            lp.setMargins(0, 0, 0, dp(context, 8));
             item.setLayoutParams(lp);
 
-            TextView tvL = new TextView(activity);
+            TextView tvL = new TextView(context);
             tvL.setText(labels[i]);
-            tvL.setTextColor(selected ? 0xFF00E5FF : Color.WHITE);
+            tvL.setTextColor(selected ? accent : textPrimary);
             tvL.setTextSize(12f);
-            tvL.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tvL.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
             item.addView(tvL);
 
-            TextView tvD = new TextView(activity);
+            TextView tvD = new TextView(context);
             tvD.setText(descs[i]);
-            tvD.setTextColor(0xFF90A4AE);
+            tvD.setTextColor(textSecondary);
             tvD.setTextSize(10f);
-            tvD.setPadding(0, dp(activity, 2), 0, 0);
+            tvD.setPadding(0, dp(context, 2), 0, 0);
             item.addView(tvD);
 
             item.setOnClickListener(v -> {
-                applyColorMode(activity, m);
+                applyColorMode(context, m);
                 dialog.dismiss();
                 if (onColorChanged != null) {
                     onColorChanged.run();
@@ -184,15 +194,28 @@ public class DisplayColorManager {
             root.addView(item);
         }
 
-        dialog.setContentView(root);
+        ScrollView scroll = new ScrollView(context);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(root);
+        dialog.setContentView(scroll);
+
         if (dialog.getWindow() != null) {
+            if (!(context instanceof Activity)) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                } else {
+                    dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
+                }
+            }
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             dialog.getWindow().setLayout(
-                    Math.min(dp(activity, 480), activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 32)),
+                    Math.min(dp(context, 480), context.getResources().getDisplayMetrics().widthPixels - dp(context, 32)),
                     ViewGroup.LayoutParams.WRAP_CONTENT
             );
         }
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (Throwable ignored) {}
     }
 
     private static int dp(Context ctx, float val) {

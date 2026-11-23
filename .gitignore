@@ -48,6 +48,7 @@ build/
 # Test captures and logs
 tools/captures/
 *.png
+.kotlin/
 *.xml
 *.tmp
 LavaGamingDashboard_*.zip

@@ -295,6 +295,20 @@ public class RedMagicReactorView extends FrameLayout {
             lastViewportHeight = h;
             post(this::rebuildLeftGameList);
         }
+        if (coreGameIcon != null && h > 0) {
+            int iconSize = Math.max(dp(40), Math.min(dp(66), (int) (h * 0.30f)));
+            ViewGroup.LayoutParams lp = coreGameIcon.getLayoutParams();
+            if (lp != null) {
+                lp.width = iconSize;
+                lp.height = iconSize;
+                coreGameIcon.setLayoutParams(lp);
+            }
+        }
+        if (coreStatusBadge != null && w > 0) {
+            coreStatusBadge.setMaxWidth(Math.max(dp(120), (int) (w * 0.36f)));
+            coreStatusBadge.setSingleLine(true);
+            coreStatusBadge.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
     }
 
     public void setOnReactorActionListener(OnReactorActionListener listener) {
@@ -339,7 +353,7 @@ public class RedMagicReactorView extends FrameLayout {
         int visibleCount = AppConfigStore.getReactorVisibleCardCount(ctx); // Default: 2
         int viewportH = (leftScroll.getHeight() > 0) ? leftScroll.getHeight() : (lastViewportHeight > 0 ? lastViewportHeight - dp(12) : dp(210));
         int gapPx = dp(10);
-        int cardHeight = Math.max(dp(64), (viewportH - (gapPx * (visibleCount + 1))) / visibleCount);
+        int cardHeight = Math.max(dp(44), (viewportH - (gapPx * (visibleCount + 1))) / visibleCount);
         cardStepPx = cardHeight + gapPx;
 
         // Top & bottom padding so first and last cards scroll cleanly into focus without clipping

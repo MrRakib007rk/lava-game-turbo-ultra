@@ -17,6 +17,8 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.rk.lavadashboard.ui.ThemeManager;
+
 public class FloatingBrowserView extends LinearLayout {
     private final WindowManager windowManager;
     private WindowManager.LayoutParams params;
@@ -37,35 +39,43 @@ public class FloatingBrowserView extends LinearLayout {
     }
 
     private void initView() {
+        Context ctx = getContext();
+        int surface = ThemeManager.getSurfaceColor(ctx);
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int accent = ThemeManager.getAccentColor(ctx);
+        int textPrimary = ThemeManager.getTextPrimary(ctx);
+        int textSecondary = ThemeManager.getTextSecondary(ctx);
+
         setOrientation(VERTICAL);
         setPadding(dp(10), dp(8), dp(10), dp(8));
 
         // Translucent cyber-framed dark background
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xF20B111A);
+        bg.setColor(surface);
         bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1.5f), 0xFF00E5FF);
+        bg.setStroke(dp(1.5f), accent);
         setBackground(bg);
 
         // Header Row (Title, Drag bar, Close)
-        LinearLayout header = new LinearLayout(getContext());
+        LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(0, 0, 0, dp(6));
 
-        TextView title = new TextView(getContext());
+        TextView title = new TextView(ctx);
         title.setText("GAMING WEB HELPER");
-        title.setTextColor(0xFF00E5FF);
+        title.setTextColor(accent);
         title.setTextSize(11f);
-        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        title.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f);
         header.addView(title, titleLp);
 
-        TextView btnClose = new TextView(getContext());
-        btnClose.setText("[  ]");
-        btnClose.setTextColor(0xFFFF5252);
-        btnClose.setTextSize(12f);
-        btnClose.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        TextView btnClose = new TextView(ctx);
+        btnClose.setText("✕");
+        btnClose.setTextColor(accent);
+        btnClose.setTextSize(14f);
+        btnClose.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         btnClose.setPadding(dp(6), dp(2), dp(4), dp(2));
         btnClose.setOnClickListener(v -> {
             if (onCloseCallback != null) onCloseCallback.run();
@@ -75,7 +85,7 @@ public class FloatingBrowserView extends LinearLayout {
         addView(header);
 
         // Quick Bookmark Shortcuts Row
-        LinearLayout quickRow = new LinearLayout(getContext());
+        LinearLayout quickRow = new LinearLayout(ctx);
         quickRow.setOrientation(HORIZONTAL);
         quickRow.setPadding(0, 0, 0, dp(6));
 
@@ -83,16 +93,17 @@ public class FloatingBrowserView extends LinearLayout {
         quickRow.addView(createQuickBtn("Wiki", "https://www.google.com"));
         quickRow.addView(createQuickBtn("YT", "https://m.youtube.com"));
 
-        urlInput = new EditText(getContext());
-        urlInput.setTextColor(Color.WHITE);
-        urlInput.setHintTextColor(0xFF78909C);
+        urlInput = new EditText(ctx);
+        urlInput.setTextColor(textPrimary);
+        urlInput.setHintTextColor(textSecondary);
         urlInput.setHint("URL…");
         urlInput.setTextSize(11f);
-        urlInput.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        urlInput.setTypeface(ThemeManager.getTypeface(ctx, Typeface.NORMAL));
         urlInput.setSingleLine(true);
         GradientDrawable urlBg = new GradientDrawable();
-        urlBg.setColor(0x80080C12);
+        urlBg.setColor(cardBg);
         urlBg.setCornerRadius(dp(6));
+        urlBg.setStroke(dp(1), border);
         urlInput.setBackground(urlBg);
         urlInput.setPadding(dp(6), dp(4), dp(6), dp(4));
 
@@ -177,17 +188,22 @@ public class FloatingBrowserView extends LinearLayout {
     }
 
     private TextView createQuickBtn(String label, String urlToLoad) {
-        TextView tv = new TextView(getContext());
+        Context ctx = getContext();
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int accent = ThemeManager.getAccentColor(ctx);
+
+        TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(0xFF00E5FF);
+        tv.setTextColor(accent);
         tv.setTextSize(10f);
-        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tv.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
         tv.setPadding(dp(6), dp(3), dp(6), dp(3));
 
         GradientDrawable btnBg = new GradientDrawable();
-        btnBg.setColor(0xFF1B2838);
+        btnBg.setColor(cardBg);
         btnBg.setCornerRadius(dp(6));
-        btnBg.setStroke(dp(1), 0x8000E5FF);
+        btnBg.setStroke(dp(1), border);
         tv.setBackground(btnBg);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);

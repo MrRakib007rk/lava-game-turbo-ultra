@@ -110,7 +110,7 @@ public class DualWingCockpitView extends FrameLayout {
         addView(dismissLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-        int wingW = Math.max(dp(235), Math.min(dp(310), (int) (screenW * 0.34f)));
+        int wingW = Math.max(dp(170), Math.min(dp(300), (int) (screenW * 0.34f)));
 
         // =====================================================================
         // LEFT WING (Performance + CPU Gauge + Brightness + Plugins)
@@ -248,6 +248,8 @@ public class DualWingCockpitView extends FrameLayout {
         bottomTelemetryPill.setTextColor(ThemeManager.getTextPrimary(ctx));
         bottomTelemetryPill.setPadding(dp(14), dp(5), dp(14), dp(5));
         bottomTelemetryPill.setSingleLine(true);
+        bottomTelemetryPill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bottomTelemetryPill.setMaxWidth((int) (screenW * 0.56f));
 
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setColor(Color.argb(215,
@@ -477,12 +479,13 @@ public class DualWingCockpitView extends FrameLayout {
     }
 
     private LinearLayout buildToggleRow(Context ctx, View left, View right) {
+        int toggleH = Math.max(dp(34), Math.min(dp(48), (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.13f)));
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, toggleH, 1f);
         lLp.rightMargin = dp(5);
         row.addView(left, lLp);
-        row.addView(right, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        row.addView(right, new LinearLayout.LayoutParams(0, toggleH, 1f));
         return row;
     }
 
