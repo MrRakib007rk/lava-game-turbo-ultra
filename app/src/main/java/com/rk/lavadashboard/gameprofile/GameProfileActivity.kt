@@ -62,98 +62,6 @@ import com.rk.lavadashboard.ui.AppConfigStore
 import com.rk.lavadashboard.ui.GameTurboLaunchOverlay
 import com.rk.lavadashboard.ui.ThemeManager
 
-/**
- * Ban-safe, Dimensity 7300 (MT6878) + Mali-G615 MC2 + 6GB RAM recommendation descriptor.
- * Uses exact display Hz divisors (e.g., 45 FPS @ 90Hz, 60 FPS @ 60Hz) to eliminate frame judder.
- */
-private data class RecommendedPreset(
-    val genreTag: String,
-    val governorMode: Int,
-    val refreshRate: Int,
-    val renderScale: Float,
-    val audioPreset: Int,
-    val dndShield: Boolean,
-    val inGameGuide: String
-)
-
-private fun resolveRecommendation(packageName: String): RecommendedPreset {
-    val pkg = packageName.lowercase()
-    return when {
-        pkg.contains("callofduty") || pkg.contains("activision") -> RecommendedPreset(
-            genreTag = "COMPETITIVE FPS",
-            governorMode = PerformanceGovernor.MODE_TURBO,
-            refreshRate = 90,
-            renderScale = 0.85f,
-            audioPreset = EsportsAudioEngine.PRESET_FOOTSTEPS,
-            dndShield = true,
-            inGameGuide = "In-Game: Graphics Low/Medium • Frame Rate Max/Ultra • AA Off"
-        )
-        pkg.contains("pubg") || pkg.contains("imobile") || pkg.contains("bgmi") -> RecommendedPreset(
-            genreTag = "BATTLE ROYALE",
-            governorMode = PerformanceGovernor.MODE_TURBO,
-            refreshRate = 90,
-            renderScale = 0.85f,
-            audioPreset = EsportsAudioEngine.PRESET_FOOTSTEPS,
-            dndShield = true,
-            inGameGuide = "In-Game: Smooth Graphics • Extreme/90 FPS • Shadows Off"
-        )
-        pkg.contains("freefire") || pkg.contains("dts") -> RecommendedPreset(
-            genreTag = "BATTLE ROYALE",
-            governorMode = PerformanceGovernor.MODE_TURBO,
-            refreshRate = 90,
-            renderScale = 0.90f,
-            audioPreset = EsportsAudioEngine.PRESET_FOOTSTEPS,
-            dndShield = true,
-            inGameGuide = "In-Game: Standard/Ultra • High FPS On • Shadow Off"
-        )
-        pkg.contains("deltaforce") || pkg.contains("dfm") || pkg.contains("arena") || pkg.contains("bloodstrike") -> RecommendedPreset(
-            genreTag = "TACTICAL SHOOTER",
-            governorMode = PerformanceGovernor.MODE_TURBO,
-            refreshRate = 90,
-            renderScale = 0.85f,
-            audioPreset = EsportsAudioEngine.PRESET_FOOTSTEPS,
-            dndShield = true,
-            inGameGuide = "In-Game: Smooth/Balanced • Max Frame Rate • Bloom Off"
-        )
-        pkg.contains("mobile.legends") || pkg.contains("wildrift") || pkg.contains("hok") -> RecommendedPreset(
-            genreTag = "5V5 MOBA",
-            governorMode = PerformanceGovernor.MODE_TURBO,
-            refreshRate = 120,
-            renderScale = 0.90f,
-            audioPreset = EsportsAudioEngine.PRESET_VOICE_CHAT,
-            dndShield = true,
-            inGameGuide = "In-Game: Medium/High • Ultra 120Hz Refresh • Outline On"
-        )
-        pkg.contains("wuthering") || pkg.contains("genshin") || pkg.contains("honkai") || pkg.contains("kingsroad") -> RecommendedPreset(
-            genreTag = "HEAVY 3D / UE",
-            governorMode = PerformanceGovernor.MODE_BALANCED,
-            refreshRate = 90, // 45 FPS on 90Hz = clean 2:1 frame pacing
-            renderScale = 0.75f,
-            audioPreset = EsportsAudioEngine.PRESET_CINEMATIC,
-            dndShield = true,
-            inGameGuide = "In-Game: Low/Medium • 45 FPS (paired with 90Hz) • Motion Blur Off"
-        )
-        pkg.contains("winlator") || pkg.contains("dolphin") || pkg.contains("ppsspp") -> RecommendedPreset(
-            genreTag = "EMULATION",
-            governorMode = PerformanceGovernor.MODE_TURBO,
-            refreshRate = 60,
-            renderScale = 1.0f,
-            audioPreset = EsportsAudioEngine.PRESET_BALANCED,
-            dndShield = true,
-            inGameGuide = "In-App: 60Hz VSync • Native Scale • Close Background Apps"
-        )
-        else -> RecommendedPreset(
-            genreTag = "ESPORTS BALANCED",
-            governorMode = PerformanceGovernor.MODE_BALANCED,
-            refreshRate = 90,
-            renderScale = 1.0f,
-            audioPreset = EsportsAudioEngine.PRESET_BALANCED,
-            dndShield = true,
-            inGameGuide = "In-Game: Medium Graphics • 60–90 FPS • Adaptive Brightness Locked"
-        )
-    }
-}
-
 class GameProfileActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -172,7 +80,7 @@ class GameProfileActivity : ComponentActivity() {
         }
 
         val initialProfile = GameProfileManager.loadProfile(this, pkgName, resolvedTitle)
-        val recommendation = resolveRecommendation(pkgName)
+        val recommendation = GameProfileCatalog.getProfile(this, pkgName).toRecommendedPreset()
 
         setContent {
             GameProfileScreen(

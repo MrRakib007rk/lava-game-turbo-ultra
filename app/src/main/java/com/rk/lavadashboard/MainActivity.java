@@ -910,6 +910,12 @@ public class MainActivity extends Activity {
                     defaults.add(pkg);
                 } catch (Exception ignored) {}
             }
+            for (String pkg : com.rk.lavadashboard.gameprofile.GameProfileCatalog.loadCatalog(this).keySet()) {
+                try {
+                    pm.getPackageInfo(pkg, 0);
+                    defaults.add(pkg);
+                } catch (Exception ignored) {}
+            }
             prefs.edit().putStringSet(KEY_AUTO_GAMES, defaults).apply();
             PerformanceGovernor.syncAutoGames(defaults);
         } else {
@@ -928,6 +934,12 @@ public class MainActivity extends Activity {
         // Collect all candidate games
         Set<String> candidatePackages = new HashSet<>(autoGames);
         for (String pkg : DEFAULT_KNOWN_GAMES) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                candidatePackages.add(pkg);
+            } catch (Exception ignored) {}
+        }
+        for (String pkg : com.rk.lavadashboard.gameprofile.GameProfileCatalog.loadCatalog(this).keySet()) {
             try {
                 pm.getPackageInfo(pkg, 0);
                 candidatePackages.add(pkg);
@@ -1467,6 +1479,12 @@ public class MainActivity extends Activity {
 
         Set<String> candidatePackages = new HashSet<>(autoGames);
         for (String pkg : DEFAULT_KNOWN_GAMES) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                candidatePackages.add(pkg);
+            } catch (Exception ignored) {}
+        }
+        for (String pkg : com.rk.lavadashboard.gameprofile.GameProfileCatalog.loadCatalog(this).keySet()) {
             try {
                 pm.getPackageInfo(pkg, 0);
                 candidatePackages.add(pkg);
