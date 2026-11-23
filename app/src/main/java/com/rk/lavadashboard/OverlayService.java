@@ -43,6 +43,16 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.net.TrafficStats;
+import android.provider.Settings;
+import com.rk.lavadashboard.audio.EsportsAudioEngine;
+import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
+import com.rk.lavadashboard.ui.AppConfigStore;
+import com.rk.lavadashboard.ui.DualWingCockpitView;
+import com.rk.lavadashboard.ui.PluginLibraryActivity;
+import com.rk.lavadashboard.ui.SettingsActivity;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
@@ -117,6 +127,14 @@ public class OverlayService extends Service {
     // Floating Web Helper Window
     private FloatingBrowserView browserView;
     private WindowManager.LayoutParams browserParams;
+
+    // RedMagic Dual-Wing In-Game Cockpit Window
+    private DualWingCockpitView dualWingCockpitView;
+    private WindowManager.LayoutParams cockpitParams;
+    private volatile String cachedCpuGhz = "-- GHz";
+    private long lastRxBytes = 0L;
+    private long lastNetSampleMs = 0L;
+    private String cachedNetSpeed = "0 KB/s";
 
     private boolean expanded = false;
     private long previousTotal = -1, previousIdle = -1;
@@ -1184,46 +1202,254 @@ public class OverlayService extends Service {
 
     private void expandHudFromEdge() {
         if (overlay == null || overlayParams == null) return;
+        showDualWingCockpit();
+    }
+
+    private void showDualWingCockpit() {
+        if (windowManager == null) return;
+        if (dualWingCockpitView != null) {
+            dismissDualWingCockpit();
+            return;
+        }
         isMinimizedToEdge = false;
-        expanded = true;
-        if (edgeHandleView != null) edgeHandleView.setVisibility(View.GONE);
-        if (panel != null) {
-            panel.setVisibility(View.VISIBLE);
-            View details = panel.getChildCount() > 1 ? panel.getChildAt(1) : null;
-            if (details != null) details.setVisibility(View.VISIBLE);
-            if (metricsView != null) metricsView.setVisibility(View.VISIBLE);
-            if (footerControls != null) footerControls.setVisibility(isTouchLocked ? View.GONE : View.VISIBLE);
-            if (headerText != null) headerText.setText("LAVA TURBO HUD  •  −");
+        if (overlay != null) overlay.setVisibility(View.GONE);
+
+        int overlayType = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+
+        cockpitParams = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayType,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+        );
+        cockpitParams.gravity = Gravity.TOP | Gravity.START;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            cockpitParams.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
 
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        int screenWidth = dm.widthPixels;
-        int panelW = panel != null && panel.getWidth() > 0 ? panel.getWidth() : dp(280);
+        dualWingCockpitView = new DualWingCockpitView(this, new DualWingCockpitView.CockpitActionListener() {
+            @Override
+            public void onDismissRequested() {
+                dismissDualWingCockpit();
+            }
 
-        int targetX = isDockedOnRightEdge
-                ? Math.max(dp(8), screenWidth - panelW - dp(8))
-                : dp(8);
-        overlayParams.x = targetX;
-        int maxY = Math.max(dp(24), dm.heightPixels - (panel != null && panel.getHeight() > 0 ? panel.getHeight() : dp(200)));
-        overlayParams.y = Math.max(dp(24), Math.min(maxY, overlayParams.y));
+            @Override
+            public void onOpenHome() {
+                dismissDualWingCockpit();
+                Intent i = new Intent(OverlayService.this, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(i);
+            }
+
+            @Override
+            public void onOpenPlugins() {
+                dismissDualWingCockpit();
+                Intent i = new Intent(OverlayService.this, PluginLibraryActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            }
+
+            @Override
+            public void onOpenSettings() {
+                dismissDualWingCockpit();
+                Intent i = new Intent(OverlayService.this, SettingsActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            }
+
+            @Override
+            public void onCyclePerformanceMode() {
+                PerformanceGovernor.cycleMode(OverlayService.this);
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleCrosshair() {
+                toggleCrosshair();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onOpenAudioEq() {
+                dismissDualWingCockpit();
+                EsportsAudioEngine.showAudioEngineDialog(OverlayService.this);
+            }
+
+            @Override
+            public void onOpenGamingDpi() {
+                dismissDualWingCockpit();
+                GamingDpiManager.showDpiSelectionDialog(OverlayService.this);
+            }
+
+            @Override
+            public void onToggleNotes() {
+                dismissDualWingCockpit();
+                toggleNotes();
+            }
+
+            @Override
+            public void onToggleBrowser() {
+                dismissDualWingCockpit();
+                toggleBrowser();
+            }
+
+            @Override
+            public void onToggleDnd() {
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_DND_SHIELD, true);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_DND_SHIELD, next);
+                Toast.makeText(OverlayService.this, next ? "Gaming DND Shield: ON" : "Gaming DND Shield: OFF", Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleNetShield() {
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, false);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, next);
+                if (bgHandler != null) {
+                    bgHandler.post(() -> {
+                        PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                        if (pm.isElevated()) {
+                            pm.executeShellCommand("cmd netpolicy set restrict-background " + (next ? "true" : "false"));
+                            mainHandler.post(() -> Toast.makeText(OverlayService.this,
+                                    next ? "Background Net Shield: ACTIVE" : "Background Net Shield: OFF", Toast.LENGTH_SHORT).show());
+                        } else {
+                            mainHandler.post(() -> Toast.makeText(OverlayService.this,
+                                    "Connect Shizuku/ADB for NetPolicy Shield", Toast.LENGTH_SHORT).show());
+                        }
+                    });
+                }
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleAntiDim() {
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, true);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, next);
+                try {
+                    if (Settings.System.canWrite(OverlayService.this)) {
+                        Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                                next ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                                     : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
+                    }
+                } catch (Throwable ignored) {}
+                Toast.makeText(OverlayService.this, next ? "Anti-Dim Lock: ON" : "Auto-Brightness: RESTORED", Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleTouchLock() {
+                toggleTouchLock();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onTriggerClutchSnap() {
+                dismissDualWingCockpit();
+                if (bgHandler != null) {
+                    bgHandler.postDelayed(() -> {
+                        PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                        if (pm.isElevated()) {
+                            String out = "/sdcard/Pictures/GameTurbo_Clutch_" + System.currentTimeMillis() + ".png";
+                            pm.executeShellCommand("screencap -p " + out);
+                            mainHandler.post(() -> Toast.makeText(OverlayService.this, "Clutch Snap saved to Pictures", Toast.LENGTH_SHORT).show());
+                        } else {
+                            mainHandler.post(() -> Toast.makeText(OverlayService.this, "Connect Shizuku/ADB for zero-popup Clutch Snap", Toast.LENGTH_SHORT).show());
+                        }
+                    }, 220L);
+                }
+            }
+
+            @Override
+            public void onToggleMuteCalls() {
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MUTE_CALLS, false);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_MUTE_CALLS, next);
+                Toast.makeText(OverlayService.this, next ? "Call Silence: ON" : "Call Silence: OFF", Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onTriggerRamClean() {
+                if (bgHandler != null) {
+                    bgHandler.post(() -> {
+                        PerformanceGovernor.purgeBackgroundRam(OverlayService.this);
+                        mainHandler.post(() -> Toast.makeText(OverlayService.this, "Background cache purged", Toast.LENGTH_SHORT).show());
+                    });
+                }
+            }
+        });
 
         try {
-            windowManager.updateViewLayout(overlay, overlayParams);
-        } catch (Exception ignored) {}
-
-        if (panel != null && ValueAnimator.areAnimatorsEnabled()) {
-            panel.setAlpha(0.2f);
-            panel.setScaleX(0.85f);
-            panel.setScaleY(0.85f);
-            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+            windowManager.addView(dualWingCockpitView, cockpitParams);
+            syncCockpitStates();
+            pollLiveCpuFreqAsync();
+            dualWingCockpitView.animateOpen();
+        } catch (Exception e) {
+            dualWingCockpitView = null;
+            if (overlay != null) overlay.setVisibility(View.VISIBLE);
         }
+    }
 
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean("is_minimized_to_edge", false)
-                .putInt("hud_x", overlayParams.x)
-                .putInt("hud_y", overlayParams.y)
-                .apply();
-        if (bgHandler != null) { bgHandler.removeCallbacks(refreshTask); bgHandler.post(refreshTask); }
+    private void dismissDualWingCockpit() {
+        final DualWingCockpitView viewToRemove = dualWingCockpitView;
+        dualWingCockpitView = null;
+        if (viewToRemove != null) {
+            viewToRemove.animateClose(() -> {
+                try {
+                    if (windowManager != null) windowManager.removeView(viewToRemove);
+                } catch (Exception ignored) {}
+                isMinimizedToEdge = true;
+                if (overlay != null) overlay.setVisibility(View.VISIBLE);
+                if (panel != null) panel.setVisibility(View.GONE);
+                if (edgeHandleView != null) edgeHandleView.setVisibility(View.VISIBLE);
+            });
+        } else {
+            isMinimizedToEdge = true;
+            if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void syncCockpitStates() {
+        if (dualWingCockpitView == null) return;
+        boolean eqOn = EsportsAudioEngine.getInstance(this).isAudioEnabled();
+        boolean dndOn = AppConfigStore.getBoolean(this, AppConfigStore.KEY_DND_SHIELD, true);
+        boolean netShield = AppConfigStore.getBoolean(this, AppConfigStore.KEY_BG_NET_SHIELD, false);
+        boolean antiDim = AppConfigStore.getBoolean(this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, true);
+        boolean muteCalls = AppConfigStore.getBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false);
+        dualWingCockpitView.updateToggleStates(isCrosshairActive, eqOn, dndOn, netShield, antiDim, isTouchLocked, muteCalls);
+    }
+
+    /**
+     * Reads verified Dimensity 7300 cpufreq (policy4 big cores, fallback policy0) off the UI thread.
+     */
+    private void pollLiveCpuFreqAsync() {
+        if (bgHandler == null) return;
+        bgHandler.post(() -> {
+            try {
+                PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                String raw = pm.readSysNode("/sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq");
+                if (raw == null || raw.trim().isEmpty()) {
+                    raw = pm.readSysNode("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq");
+                }
+                if (raw != null && !raw.trim().isEmpty()) {
+                    long khz = Long.parseLong(raw.trim().split("\\s+")[0]);
+                    cachedCpuGhz = String.format(Locale.US, "%.2f GHz", khz / 1_000_000.0);
+                }
+            } catch (Throwable ignored) {}
+
+            long nowMs = System.currentTimeMillis();
+            long rx = TrafficStats.getTotalRxBytes();
+            if (lastNetSampleMs > 0 && nowMs > lastNetSampleMs && rx >= lastRxBytes) {
+                long kbps = ((rx - lastRxBytes) * 1000L) / ((nowMs - lastNetSampleMs) * 1024L);
+                cachedNetSpeed = kbps + " KB/s";
+            }
+            lastRxBytes = rx;
+            lastNetSampleMs = nowMs;
+        });
     }
 
     private void updateEdgeHandleAppearance(int accentColor) {
@@ -1326,6 +1552,29 @@ public class OverlayService extends Service {
             }
         }
         updateFooterControlsState();
+
+        if (dualWingCockpitView != null) {
+            pollLiveCpuFreqAsync();
+            int batPct = 0;
+            float tempC = 0f;
+            try {
+                Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (bat != null) {
+                    int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                    if (lvl >= 0 && scale > 0) batPct = (lvl * 100) / scale;
+                    tempC = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
+                }
+            } catch (Throwable ignored) {}
+            dualWingCockpitView.updateTelemetry(
+                    cachedCpuGhz,
+                    snap.activeFps,
+                    batPct,
+                    tempC,
+                    cachedNetSpeed,
+                    PerformanceGovernor.getModeLabel()
+            );
+        }
     }
 
     private void vibrateThermalAlert() {
@@ -1820,6 +2069,12 @@ public class OverlayService extends Service {
             bgThread.quitSafely();
             bgThread = null;
             bgHandler = null;
+        }
+        if (dualWingCockpitView != null && windowManager != null) {
+            try {
+                windowManager.removeView(dualWingCockpitView);
+            } catch (Exception ignored) {}
+            dualWingCockpitView = null;
         }
         super.onDestroy();
     }
