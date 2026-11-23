@@ -1,5 +1,6 @@
 package com.rk.lavadashboard.ui;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -13,370 +14,502 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.animation.LinearInterpolator;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
+
+import com.rk.lavadashboard.haptics.HapticEngine;
 
 /**
- * Adaptive UI & Theme Management Engine for Lava Game Turbo Ultra.
- * Supports:
- *  - THEME_AMOLED_DARK: Pure 0-nit pitch-black #000000 background for AMOLED displays
- *  - THEME_SYSTEM_LIGHT: Android system clean daylight theme
- *  - THEME_ADAPTIVE_SYSTEM: Material You dynamic wallpaper extracted palette
- *  - THEME_VIBRANT_RED: Esports high-octane flame red
- *  - THEME_VIBRANT_GREEN: Razer/Matrix laser gaming green
- *  - THEME_CYBER_RGB: Electric cyber cyan RGB
- *  - THEME_CYBER_PURPLE: Ultra violet cyberpunk neon
+ * Unified 4-Theme, Live RGB Spectrum, and Typography Engine for Game Turbo Ultra.
+ * Supported Themes:
+ *  - THEME_ESPORTS_RED  (0): Obsidian carbon + high-contrast esports crimson
+ *  - THEME_SYSTEM_LIGHT (1): Clean daylight surface + cobalt accent
+ *  - THEME_SYSTEM_DARK  (2): Native dark slate + Material You dynamic accent (API 31+)
+ *  - THEME_RGB          (3): Pure AMOLED black + live cycling HSV multicolor spectrum
  */
-public class ThemeManager {
+public final class ThemeManager {
+
     public static final String PREFS = "lava_theme_prefs";
     public static final String KEY_THEME_MODE = "active_theme_mode";
+    public static final String KEY_FONT_MODE = "active_font_mode";
+    public static final String KEY_RGB_SPEED = "rgb_cycle_speed";
 
-    public static final int THEME_AMOLED_DARK = 0;
+    // Primary 4-Theme Constants
+    public static final int THEME_ESPORTS_RED = 0;
     public static final int THEME_SYSTEM_LIGHT = 1;
-    public static final int THEME_ADAPTIVE_SYSTEM = 2;
-    public static final int THEME_VIBRANT_RED = 3;
-    public static final int THEME_VIBRANT_GREEN = 4;
-    public static final int THEME_CYBER_RGB = 5;
-    public static final int THEME_CYBER_PURPLE = 6;
+    public static final int THEME_SYSTEM_DARK = 2;
+    public static final int THEME_RGB = 3;
+
+    // Built-In Android Typography Constants
+    public static final int FONT_SYSTEM = 0;
+    public static final int FONT_CONDENSED = 1;
+    public static final int FONT_MONO = 2;
+    public static final int FONT_SERIF = 3;
+
+    // RGB Speed Constants (milliseconds per full 360-degree hue cycle)
+    public static final int RGB_SPEED_SLOW = 7000;
+    public static final int RGB_SPEED_NORMAL = 4200;
+    public static final int RGB_SPEED_FAST = 2200;
+
+    private ThemeManager() {}
+
+    // -------------------------------------------------------------------------
+    // Theme Persistence & Normalization
+    // -------------------------------------------------------------------------
 
     public static int getActiveTheme(Context context) {
+        if (context == null) return THEME_ESPORTS_RED;
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return prefs.getInt(KEY_THEME_MODE, THEME_AMOLED_DARK);
+        int saved = prefs.getInt(KEY_THEME_MODE, THEME_ESPORTS_RED);
+        // Migrate any legacy 7-theme indices cleanly into the 4-theme model
+        if (saved < 0 || saved > THEME_RGB) {
+            if (saved == 5) return THEME_RGB;
+            return THEME_ESPORTS_RED;
+        }
+        return saved;
     }
 
     public static void setActiveTheme(Context context, int themeMode) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt(KEY_THEME_MODE, themeMode)
+        int clamped = (themeMode >= THEME_ESPORTS_RED && themeMode <= THEME_RGB)
+                ? themeMode : THEME_ESPORTS_RED;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_THEME_MODE, clamped)
                 .apply();
     }
 
-    public static boolean isDynamicColorSupported() {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+    public static boolean isLightTheme(Context context) {
+        return getActiveTheme(context) == THEME_SYSTEM_LIGHT;
     }
 
-    public static int getAccentColor(Context context) {
-        int theme = getActiveTheme(context);
-        switch (theme) {
-            case THEME_ADAPTIVE_SYSTEM:
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try {
-                        return context.getColor(android.R.color.system_accent1_500);
-                    } catch (Throwable ignored) {}
-                }
-                return 0xFFFF3D00;
-            case THEME_SYSTEM_LIGHT:
-                return 0xFF00668B;
-            case THEME_VIBRANT_RED:
-                return 0xFFFF1744;
-            case THEME_VIBRANT_GREEN:
-                return 0xFF00E676;
-            case THEME_CYBER_RGB:
-                return 0xFF00E5FF;
-            case THEME_CYBER_PURPLE:
-                return 0xFFD500F9;
-            case THEME_AMOLED_DARK:
-            default:
-                return 0xFFFF3D00;
+    public static boolean isRgbTheme(Context context) {
+        return getActiveTheme(context) == THEME_RGB;
+    }
+
+    public static String getThemeName(int themeMode) {
+        switch (themeMode) {
+            case THEME_SYSTEM_LIGHT: return "System Light";
+            case THEME_SYSTEM_DARK:  return "System Dark";
+            case THEME_RGB:          return "RGB Spectrum";
+            case THEME_ESPORTS_RED:
+            default:                 return "Esports Red";
         }
+    }
+
+    public static String getThemeSubtitle(int themeMode) {
+        switch (themeMode) {
+            case THEME_SYSTEM_LIGHT: return "Crisp daylight surfaces & high contrast";
+            case THEME_SYSTEM_DARK:  return "Native dark slate with Material You accent";
+            case THEME_RGB:          return "AMOLED black with live cycling multicolor motion";
+            case THEME_ESPORTS_RED:
+            default:                 return "Signature carbon obsidian & crimson flame";
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Typography Persistence & Resolution
+    // -------------------------------------------------------------------------
+
+    public static int getFontMode(Context context) {
+        if (context == null) return FONT_SYSTEM;
+        int mode = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_FONT_MODE, FONT_SYSTEM);
+        return (mode >= FONT_SYSTEM && mode <= FONT_SERIF) ? mode : FONT_SYSTEM;
+    }
+
+    public static void setFontMode(Context context, int fontMode) {
+        int clamped = (fontMode >= FONT_SYSTEM && fontMode <= FONT_SERIF) ? fontMode : FONT_SYSTEM;
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_FONT_MODE, clamped)
+                .apply();
+    }
+
+    public static String getFontName(int fontMode) {
+        switch (fontMode) {
+            case FONT_CONDENSED: return "Esports Condensed";
+            case FONT_MONO:      return "Tech Monospace";
+            case FONT_SERIF:     return "Classic Serif";
+            case FONT_SYSTEM:
+            default:             return "System Default";
+        }
+    }
+
+    public static Typeface getTypeface(Context context, int style) {
+        int mode = getFontMode(context);
+        switch (mode) {
+            case FONT_CONDENSED:
+                return Typeface.create("sans-serif-condensed", style);
+            case FONT_MONO:
+                return Typeface.create(Typeface.MONOSPACE, style);
+            case FONT_SERIF:
+                return Typeface.create(Typeface.SERIF, style);
+            case FONT_SYSTEM:
+            default:
+                return Typeface.create(Typeface.SANS_SERIF, style);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // RGB Spectrum Speed & Live Color Computation
+    // -------------------------------------------------------------------------
+
+    public static int getRgbCycleDurationMs(Context context) {
+        if (context == null) return RGB_SPEED_NORMAL;
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_RGB_SPEED, RGB_SPEED_NORMAL);
+    }
+
+    public static void setRgbCycleDurationMs(Context context, int durationMs) {
+        int safe = Math.max(1200, Math.min(12000, durationMs));
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_RGB_SPEED, safe)
+                .apply();
     }
 
     public static int getRgbSpectrumColor(float hue) {
         float h = ((hue % 360f) + 360f) % 360f;
-        return Color.HSVToColor(new float[]{h, 0.85f, 1.0f});
+        return Color.HSVToColor(new float[]{h, 0.90f, 1.0f});
+    }
+
+    public static int[] getRgbGradientColors(float hue) {
+        return new int[]{
+                getRgbSpectrumColor(hue),
+                getRgbSpectrumColor(hue + 95f),
+                getRgbSpectrumColor(hue + 200f)
+        };
+    }
+
+    public static ValueAnimator createRgbHueAnimator(Context context, ValueAnimator.AnimatorUpdateListener listener) {
+        ValueAnimator animator = ValueAnimator.ofFloat(0f, 360f);
+        animator.setDuration(getRgbCycleDurationMs(context));
+        animator.setRepeatCount(ValueAnimator.INFINITE);
+        animator.setRepeatMode(ValueAnimator.RESTART);
+        animator.setInterpolator(new LinearInterpolator());
+        if (listener != null) {
+            animator.addUpdateListener(listener);
+        }
+        return animator;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Color Tokens (Single Source of Truth for Views & Compose)
+    // -------------------------------------------------------------------------
+
+    public static int getBackgroundColor(Context context) {
+        switch (getActiveTheme(context)) {
+            case THEME_SYSTEM_LIGHT: return 0xFFF2F5FA;
+            case THEME_SYSTEM_DARK:  return 0xFF0D1117;
+            case THEME_RGB:          return 0xFF04050A;
+            case THEME_ESPORTS_RED:
+            default:                 return 0xFF07080D;
+        }
+    }
+
+    public static int getSurfaceColor(Context context) {
+        switch (getActiveTheme(context)) {
+            case THEME_SYSTEM_LIGHT: return 0xFFFFFFFF;
+            case THEME_SYSTEM_DARK:  return 0xFF151B23;
+            case THEME_RGB:          return 0xFF0C0F18;
+            case THEME_ESPORTS_RED:
+            default:                 return 0xFF11131C;
+        }
+    }
+
+    public static int getCardBackgroundColor(Context context) {
+        switch (getActiveTheme(context)) {
+            case THEME_SYSTEM_LIGHT: return 0xFFFFFFFF;
+            case THEME_SYSTEM_DARK:  return 0xFF1B222C;
+            case THEME_RGB:          return 0xFF121624;
+            case THEME_ESPORTS_RED:
+            default:                 return 0xFF151822;
+        }
+    }
+
+    public static int getCardBorderColor(Context context) {
+        switch (getActiveTheme(context)) {
+            case THEME_SYSTEM_LIGHT: return 0xFFD5DDE8;
+            case THEME_SYSTEM_DARK:  return 0xFF2D3644;
+            case THEME_RGB:          return 0xFF2A314A;
+            case THEME_ESPORTS_RED:
+            default:                 return 0xFF2C1E26;
+        }
+    }
+
+    public static int getAccentColor(Context context) {
+        switch (getActiveTheme(context)) {
+            case THEME_SYSTEM_LIGHT:
+                return 0xFF1A56DB;
+            case THEME_SYSTEM_DARK:
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context != null) {
+                    try {
+                        return context.getColor(android.R.color.system_accent1_400);
+                    } catch (Throwable ignored) {}
+                }
+                return 0xFF58A6FF;
+            case THEME_RGB:
+                // Static anchor for non-animated surfaces; animated elements use getDynamicThemeAccent()
+                return 0xFF00E5FF;
+            case THEME_ESPORTS_RED:
+            default:
+                return 0xFFFF1744;
+        }
+    }
+
+    public static int getAccentSecondary(Context context) {
+        switch (getActiveTheme(context)) {
+            case THEME_SYSTEM_LIGHT:
+                return 0xFF3B82F6;
+            case THEME_SYSTEM_DARK:
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context != null) {
+                    try {
+                        return context.getColor(android.R.color.system_accent2_400);
+                    } catch (Throwable ignored) {}
+                }
+                return 0xFF79C0FF;
+            case THEME_RGB:
+                return 0xFFFF2E93;
+            case THEME_ESPORTS_RED:
+            default:
+                return 0xFFFF5252;
+        }
     }
 
     public static int getDynamicThemeAccent(Context context, float hueCycle) {
-        int theme = getActiveTheme(context);
-        if (theme == THEME_CYBER_RGB) {
+        if (isRgbTheme(context)) {
             return getRgbSpectrumColor(hueCycle);
         }
         return getAccentColor(context);
     }
 
-    public static int getAccentSecondary(Context context) {
-        int theme = getActiveTheme(context);
-        switch (theme) {
-            case THEME_ADAPTIVE_SYSTEM:
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try {
-                        return context.getColor(android.R.color.system_accent2_500);
-                    } catch (Throwable ignored) {}
-                }
-                return 0xFFFF6E40;
-            case THEME_SYSTEM_LIGHT:
-                return 0xFF00838F;
-            case THEME_VIBRANT_RED:
-                return 0xFFFF5252;
-            case THEME_VIBRANT_GREEN:
-                return 0xFF76FF03;
-            case THEME_CYBER_RGB:
-                return 0xFF18FFFF;
-            case THEME_CYBER_PURPLE:
-                return 0xFFEA80FC;
-            case THEME_AMOLED_DARK:
-            default:
-                return 0xFFFF6E40;
+    public static int getDynamicThemeSecondary(Context context, float hueCycle) {
+        if (isRgbTheme(context)) {
+            return getRgbSpectrumColor(hueCycle + 120f);
         }
-    }
-
-    public static int getBackgroundColor(Context context) {
-        int theme = getActiveTheme(context);
-        switch (theme) {
-            case THEME_ADAPTIVE_SYSTEM:
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try {
-                        return context.getColor(android.R.color.system_neutral1_900);
-                    } catch (Throwable ignored) {}
-                }
-                return 0xFF070A10;
-            case THEME_SYSTEM_LIGHT:
-                return 0xFFF8F9FA;
-            case THEME_VIBRANT_RED:
-                return 0xFF0A0304;
-            case THEME_VIBRANT_GREEN:
-                return 0xFF030A05;
-            case THEME_CYBER_RGB:
-                return 0xFF03080F;
-            case THEME_CYBER_PURPLE:
-                return 0xFF08030C;
-            case THEME_AMOLED_DARK:
-            default:
-                return 0xFF000000; // Pure AMOLED Black
-        }
-    }
-
-    public static int getCardBackgroundColor(Context context) {
-        int theme = getActiveTheme(context);
-        switch (theme) {
-            case THEME_ADAPTIVE_SYSTEM:
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try {
-                        return (context.getColor(android.R.color.system_neutral1_800) & 0x00FFFFFF) | 0xF0000000;
-                    } catch (Throwable ignored) {}
-                }
-                return 0xF00D111A;
-            case THEME_SYSTEM_LIGHT:
-                return 0xFFFFFFFF;
-            case THEME_VIBRANT_RED:
-                return 0xF0140709;
-            case THEME_VIBRANT_GREEN:
-                return 0xF006140A;
-            case THEME_CYBER_RGB:
-                return 0xF006111C;
-            case THEME_CYBER_PURPLE:
-                return 0xF0100617;
-            case THEME_AMOLED_DARK:
-            default:
-                return 0xF00C0C0C; // Pure OLED dark card
-        }
-    }
-
-    public static int getCardBorderColor(Context context) {
-        int theme = getActiveTheme(context);
-        switch (theme) {
-            case THEME_ADAPTIVE_SYSTEM:
-                return getAccentColor(context);
-            case THEME_SYSTEM_LIGHT:
-                return 0xFFE0E0E0;
-            case THEME_VIBRANT_RED:
-                return 0x88FF1744;
-            case THEME_VIBRANT_GREEN:
-                return 0x8800E676;
-            case THEME_CYBER_RGB:
-                return 0x8800E5FF;
-            case THEME_CYBER_PURPLE:
-                return 0x88D500F9;
-            case THEME_AMOLED_DARK:
-            default:
-                return 0x66FF3D00;
-        }
+        return getAccentSecondary(context);
     }
 
     public static int getTextPrimary(Context context) {
-        int theme = getActiveTheme(context);
-        return (theme == THEME_SYSTEM_LIGHT) ? 0xFF1A1C1E : 0xFFFFFFFF;
+        return isLightTheme(context) ? 0xFF0F172A : 0xFFF4F6FA;
     }
 
     public static int getTextSecondary(Context context) {
-        int theme = getActiveTheme(context);
-        return (theme == THEME_SYSTEM_LIGHT) ? 0xFF535F70 : 0xFF90A4AE;
+        return isLightTheme(context) ? 0xFF475569 : 0xFF94A3B8;
     }
 
-    public static String getThemeName(int theme) {
-        switch (theme) {
-            case THEME_AMOLED_DARK: return "AMOLED Pure Black (0-Nit Dark)";
-            case THEME_SYSTEM_LIGHT: return "Android System Light";
-            case THEME_ADAPTIVE_SYSTEM: return "Adaptive System (Material You)";
-            case THEME_VIBRANT_RED: return "Vibrant Red (Esports Flame)";
-            case THEME_VIBRANT_GREEN: return "Vibrant Green (Matrix Laser)";
-            case THEME_CYBER_RGB: return "Cyber RGB (Electric Cyan)";
-            case THEME_CYBER_PURPLE: return "Cyber Violet (Ultra Neon)";
-            default: return "AMOLED Pure Black";
+    public static int getOnAccentTextColor(Context context) {
+        return isRgbTheme(context) ? 0xFF04050A : 0xFFFFFFFF;
+    }
+
+    /**
+     * Synchronizes system status/navigation bar colors and icon contrast with the active theme.
+     */
+    public static void applySystemBars(Activity activity) {
+        if (activity == null || activity.getWindow() == null) return;
+        Window window = activity.getWindow();
+        int bg = getBackgroundColor(activity);
+        boolean light = isLightTheme(activity);
+        window.setStatusBarColor(bg);
+        window.setNavigationBarColor(bg);
+        WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(window, window.getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(light);
+            controller.setAppearanceLightNavigationBars(light);
         }
     }
 
-    public static void showThemeSelectionDialog(final Activity activity, final Runnable onThemeChanged) {
-        if (activity == null || activity.isFinishing()) return;
+    // -------------------------------------------------------------------------
+    // Landscape-Safe 2x2 Theme Selection Modal (No Vertical Clipping)
+    // -------------------------------------------------------------------------
 
-        final Dialog dialog = new Dialog(activity);
+    public static void showThemeSelectionDialog(Context context, Runnable onThemeChanged) {
+        if (context == null) return;
+        Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        LinearLayout root = new LinearLayout(activity);
+        int activeTheme = getActiveTheme(context);
+        int bg = getSurfaceColor(context);
+        int accent = getAccentColor(context);
+        int textPrimary = getTextPrimary(context);
+        int textSecondary = getTextSecondary(context);
+
+        LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 18));
+        root.setPadding(dp(context, 20), dp(context, 16), dp(context, 20), dp(context, 16));
 
-        int currentTheme = getActiveTheme(activity);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(activity, 16));
-        bg.setColor(getCardBackgroundColor(activity));
-        bg.setStroke(dp(activity, 1.5f), getAccentColor(activity));
-        root.setBackground(bg);
+        GradientDrawable rootBg = new GradientDrawable();
+        rootBg.setColor(bg);
+        rootBg.setCornerRadius(dp(context, 18));
+        rootBg.setStroke(dp(context, 1.5f), accent);
+        root.setBackground(rootBg);
 
-        // Header
-        LinearLayout header = new LinearLayout(activity);
+        // Header Row
+        LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, dp(activity, 10));
 
-        TextView tvTitle = new TextView(activity);
-        tvTitle.setText("SELECT APP THEME & PALETTE");
-        tvTitle.setTextColor(getTextPrimary(activity));
-        tvTitle.setTextSize(13f);
-        tvTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        header.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        TextView title = new TextView(context);
+        title.setText("APP THEME & PALETTE");
+        title.setTextSize(15);
+        title.setTypeface(getTypeface(context, Typeface.BOLD));
+        title.setTextColor(textPrimary);
+        title.setLetterSpacing(0.08f);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView btnClose = new TextView(activity);
-        btnClose.setText("X");
-        btnClose.setTextColor(0xFFFF5252);
-        btnClose.setTextSize(16f);
-        btnClose.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        btnClose.setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 4), dp(activity, 2));
-        btnClose.setOnClickListener(v -> dialog.dismiss());
-        header.addView(btnClose);
+        TextView closeBtn = new TextView(context);
+        closeBtn.setText("✕");
+        closeBtn.setTextSize(16);
+        closeBtn.setTypeface(getTypeface(context, Typeface.BOLD));
+        closeBtn.setTextColor(accent);
+        closeBtn.setPadding(dp(context, 10), dp(context, 4), dp(context, 6), dp(context, 4));
+        closeBtn.setOnClickListener(v -> {
+            HapticEngine.getInstance(context).click();
+            dialog.dismiss();
+        });
+        header.addView(closeBtn);
         root.addView(header);
 
-        TextView tvCurrent = new TextView(activity);
-        tvCurrent.setText("ACTIVE: " + getThemeName(currentTheme));
-        tvCurrent.setTextColor(getAccentColor(activity));
-        tvCurrent.setTextSize(10.5f);
-        tvCurrent.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvCurrent.setPadding(0, 0, 0, dp(activity, 12));
-        root.addView(tvCurrent);
+        TextView activeLabel = new TextView(context);
+        activeLabel.setText("Active: " + getThemeName(activeTheme));
+        activeLabel.setTextSize(12);
+        activeLabel.setTypeface(getTypeface(context, Typeface.NORMAL));
+        activeLabel.setTextColor(accent);
+        activeLabel.setPadding(0, dp(context, 2), 0, dp(context, 12));
+        root.addView(activeLabel);
 
-        ScrollView scroll = new ScrollView(activity);
-        scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout listContainer = new LinearLayout(activity);
-        listContainer.setOrientation(LinearLayout.VERTICAL);
-
-        int[] themes = new int[]{
-                THEME_AMOLED_DARK,
-                THEME_SYSTEM_LIGHT,
-                THEME_ADAPTIVE_SYSTEM,
-                THEME_VIBRANT_RED,
-                THEME_VIBRANT_GREEN,
-                THEME_CYBER_RGB,
-                THEME_CYBER_PURPLE
-        };
-        int[] swatches = new int[]{
-                0xFFFF3D00,
-                0xFF00668B,
-                0xFF7C4DFF,
-                0xFFFF1744,
-                0xFF00E676,
-                0xFF00E5FF,
-                0xFFD500F9
-        };
-        String[] descs = new String[]{
-                "Pure 0-nit pitch black for AMOLED panels with red neon accents.",
-                "Android native daylight palette with crisp high contrast.",
-                "Extracts real-time Material You dynamic colors from system wallpaper.",
-                "High-octane esports flame red aesthetic.",
-                "Laser matrix green gaming aesthetic.",
-                "Electric cyber cyan RGB aesthetic.",
-                "Ultra-violet futuristic neon cyberpunk aesthetic."
+        // 2x2 Landscape Grid (Fits comfortably in horizontal screens with zero clipping)
+        int[][] gridThemes = {
+                {THEME_ESPORTS_RED, THEME_SYSTEM_LIGHT},
+                {THEME_SYSTEM_DARK, THEME_RGB}
         };
 
-        for (int i = 0; i < themes.length; i++) {
-            final int t = themes[i];
-            boolean selected = (t == currentTheme);
+        for (int row = 0; row < gridThemes.length; row++) {
+            LinearLayout rowLayout = new LinearLayout(context);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = (row == 0) ? dp(context, 10) : 0;
 
-            LinearLayout item = new LinearLayout(activity);
-            item.setOrientation(LinearLayout.HORIZONTAL);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
-
-            GradientDrawable iBg = new GradientDrawable();
-            iBg.setShape(GradientDrawable.RECTANGLE);
-            iBg.setCornerRadius(dp(activity, 10));
-            iBg.setColor(selected ? 0x22FFFFFF : 0x0AFFFFFF);
-            iBg.setStroke(dp(activity, 1), selected ? swatches[i] : 0x22888888);
-            item.setBackground(iBg);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            lp.setMargins(0, 0, 0, dp(activity, 8));
-            item.setLayoutParams(lp);
-
-            // Color Swatch Circle
-            View swatch = new View(activity);
-            GradientDrawable sBg = new GradientDrawable();
-            sBg.setShape(GradientDrawable.OVAL);
-            sBg.setColor(swatches[i]);
-            swatch.setBackground(sBg);
-            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(activity, 16), dp(activity, 16));
-            sLp.setMargins(0, 0, dp(activity, 10), 0);
-            item.addView(swatch, sLp);
-
-            LinearLayout textCol = new LinearLayout(activity);
-            textCol.setOrientation(LinearLayout.VERTICAL);
-
-            TextView tvL = new TextView(activity);
-            tvL.setText(getThemeName(t));
-            tvL.setTextColor(selected ? swatches[i] : getTextPrimary(activity));
-            tvL.setTextSize(11.5f);
-            tvL.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            textCol.addView(tvL);
-
-            TextView tvD = new TextView(activity);
-            tvD.setText(descs[i]);
-            tvD.setTextColor(getTextSecondary(activity));
-            tvD.setTextSize(9.5f);
-            tvD.setPadding(0, dp(activity, 2), 0, 0);
-            textCol.addView(tvD);
-
-            item.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
-
-            item.setOnClickListener(v -> {
-                setActiveTheme(activity, t);
-                Toast.makeText(activity, "Theme Applied: " + getThemeName(t), Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
-                if (onThemeChanged != null) {
-                    onThemeChanged.run();
-                }
-            });
-
-            listContainer.addView(item);
+            for (int col = 0; col < gridThemes[row].length; col++) {
+                final int themeId = gridThemes[row][col];
+                View tile = buildThemeTile(context, themeId, themeId == activeTheme, textPrimary, textSecondary, () -> {
+                    HapticEngine.getInstance(context).click();
+                    setActiveTheme(context, themeId);
+                    dialog.dismiss();
+                    if (onThemeChanged != null) onThemeChanged.run();
+                });
+                LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col == 0) tileLp.rightMargin = dp(context, 10);
+                rowLayout.addView(tile, tileLp);
+            }
+            root.addView(rowLayout, rowLp);
         }
-
-        scroll.addView(listContainer);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 340)));
 
         dialog.setContentView(root);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout(
-                    Math.min(dp(activity, 480), activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 32)),
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            );
+            int screenW = context.getResources().getDisplayMetrics().widthPixels;
+            int modalW = Math.min((int) (screenW * 0.72f), dp(context, 560));
+            dialog.getWindow().setLayout(modalW, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+
+        // Gemini-style spring entrance
+        root.setScaleX(0.92f);
+        root.setScaleY(0.92f);
+        root.setAlpha(0f);
         dialog.show();
+
+        root.animate().alpha(1f).setDuration(180).start();
+        SpringAnimation sx = new SpringAnimation(root, DynamicAnimation.SCALE_X, 1f);
+        sx.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        sx.start();
+        SpringAnimation sy = new SpringAnimation(root, DynamicAnimation.SCALE_Y, 1f);
+        sy.getSpring().setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(SpringForce.STIFFNESS_MEDIUM);
+        sy.start();
     }
 
-    private static int dp(Context ctx, float val) {
-        return Math.round(val * ctx.getResources().getDisplayMetrics().density);
+    private static View buildThemeTile(
+            Context context,
+            int themeId,
+            boolean isSelected,
+            int textPrimary,
+            int textSecondary,
+            Runnable onClick
+    ) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12));
+
+        int previewAccent = getPreviewAccent(themeId);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(getCardBackgroundColor(context));
+        cardBg.setCornerRadius(dp(context, 12));
+        cardBg.setStroke(dp(context, isSelected ? 2f : 1f),
+                isSelected ? previewAccent : getCardBorderColor(context));
+        card.setBackground(cardBg);
+
+        // Swatch dot (multicolor gradient for RGB)
+        View swatch = new View(context);
+        GradientDrawable swatchBg;
+        if (themeId == THEME_RGB) {
+            swatchBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFFFF1744, 0xFF00E5FF, 0xFF00E676, 0xFFD500F9});
+        } else {
+            swatchBg = new GradientDrawable();
+            swatchBg.setColor(previewAccent);
+        }
+        swatchBg.setShape(GradientDrawable.OVAL);
+        swatch.setBackground(swatchBg);
+        LinearLayout.LayoutParams swatchLp = new LinearLayout.LayoutParams(dp(context, 18), dp(context, 18));
+        swatchLp.rightMargin = dp(context, 10);
+        card.addView(swatch, swatchLp);
+
+        LinearLayout textCol = new LinearLayout(context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView name = new TextView(context);
+        name.setText(getThemeName(themeId));
+        name.setTextSize(13);
+        name.setTypeface(getTypeface(context, Typeface.BOLD));
+        name.setTextColor(isSelected ? previewAccent : textPrimary);
+        name.setSingleLine(true);
+        textCol.addView(name);
+
+        TextView desc = new TextView(context);
+        desc.setText(getThemeSubtitle(themeId));
+        desc.setTextSize(10.5f);
+        desc.setTypeface(getTypeface(context, Typeface.NORMAL));
+        desc.setTextColor(textSecondary);
+        desc.setMaxLines(2);
+        textCol.addView(desc);
+
+        card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.setOnClickListener(v -> onClick.run());
+        return card;
+    }
+
+    private static int getPreviewAccent(int themeId) {
+        switch (themeId) {
+            case THEME_SYSTEM_LIGHT: return 0xFF1A56DB;
+            case THEME_SYSTEM_DARK:  return 0xFF58A6FF;
+            case THEME_RGB:          return 0xFF00E5FF;
+            case THEME_ESPORTS_RED:
+            default:                 return 0xFFFF1744;
+        }
+    }
+
+    private static int dp(Context context, float value) {
+        return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 }
