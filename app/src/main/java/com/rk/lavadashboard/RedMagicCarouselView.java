@@ -1,48 +1,46 @@
 package com.rk.lavadashboard;
 
 import android.animation.ValueAnimator;
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.AttributeSet;
-import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.OverScroller;
 import android.widget.TextView;
+
+import com.rk.lavadashboard.haptics.HapticEngine;
+import com.rk.lavadashboard.ui.AppConfigStore;
+import com.rk.lavadashboard.ui.ThemeManager;
 
 import java.util.ArrayList;
 import java.util.List;
-import com.rk.lavadashboard.haptics.HapticEngine;
-import com.rk.lavadashboard.ui.ThemeManager;
 
 /**
- * Mode A: RedMagic 3D Parallax Cover Flow Carousel View.
- *
- * Recreates the exact RedMagic Game Space Cover Flow aesthetic:
- *  - Adaptive exact card proportions locking 16:9 / 3:4 geometry.
- *  - Skewed parallelogram cards with metallic diagonal carbon slats / louvers.
- *  - Dynamic theme-adaptive background void fill (Vibrant Red, Green, Cyber RGB spectrum, Purple).
- *  - Ambient radial flare and perspective cybernetic floor grid with parallax shift.
- *  - Battery optimization: Throttles to 60 FPS when idle for > 10 seconds.
- *  - Active center card features elevated Z-depth and vibrant glowing neon perimeter.
+ * RedMagic-inspired 3D Perspective Tile Carousel:
+ * - True 3D cover-flow tiles (cameraDistance + rotationY + Z elevation + depth scale).
+ * - VelocityTracker + OverScroller 120Hz fling physics with automatic snap-to-center.
+ * - Crisp HapticEngine tick detents as each tile crosses center.
+ * - Theme-reactive & live RGB cycling perspective grid backdrop and active tile border.
  */
 public class RedMagicCarouselView extends FrameLayout {
 
@@ -54,29 +52,45 @@ public class RedMagicCarouselView extends FrameLayout {
 
     private final List<RedMagicGameModel> games = new ArrayList<>();
     private final List<View> cardViews = new ArrayList<>();
-
-    private int currentIndex = 0;
-    private int lastHapticCardIndex = -1;
-    private float currentScrollOffset = 0f;
-    private int cardWidth;
-    private int cardHeight;
-    private int cardSpacing;
-
-    private float lastTouchX;
-    private boolean isDragging = false;
-    private VelocityTracker velocityTracker;
-    private ValueAnimator scrollAnimator;
-    private int touchSlop;
-
     private OnCarouselActionListener listener;
 
-    // Background Void Graphics & Theme Spectrum
-    private final Paint bgGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint bgGridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path gridPath = new Path();
+    private int currentIndex = 0; // Index in cardViews (0 = "+ Add Games", 1..N = games)
+    private int lastHapticIndex = -1;
+    private float scrollPosition = 1f; // Fractional index (1f = first game if present)
+
+    private int tileWidth;
+    private int tileHeight;
+    private int tileSpacing;
+    private int touchSlop;
+    private int minFlingVel;
+    private int maxFlingVel;
+
+    private OverScroller scroller;
+    private VelocityTracker velocityTracker;
+    private ValueAnimator snapAnimator;
+    private ValueAnimator rgbAnimator;
     private float currentRgbHue = 0f;
-    private long lastTouchTime = SystemClock.uptimeMillis();
-    private ValueAnimator rgbCycleAnimator;
+
+    private float downX;
+    private float lastTouchX;
+    private boolean isDragging = false;
+
+    private final Paint bgGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private final Runnable flingRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (scroller != null && scroller.computeScrollOffset()) {
+                float maxPos = Math.max(0f, cardViews.size() - 1f);
+                scrollPosition = clamp(scroller.getCurrX() / (float) Math.max(1, tileSpacing), 0f, maxPos);
+                updateTileTransforms();
+                postOnAnimation(this);
+            } else {
+                snapToNearest();
+            }
+        }
+    };
 
     public RedMagicCarouselView(Context context) {
         super(context);
@@ -93,67 +107,18 @@ public class RedMagicCarouselView extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
 
-        bgGlowPaint.setStyle(Paint.Style.FILL);
-        bgGridPaint.setStyle(Paint.Style.STROKE);
-        bgGridPaint.setStrokeWidth(dp(1.2f));
+        ViewConfiguration vc = ViewConfiguration.get(context);
+        touchSlop = vc.getScaledTouchSlop();
+        minFlingVel = vc.getScaledMinimumFlingVelocity();
+        maxFlingVel = vc.getScaledMaximumFlingVelocity();
+        scroller = new OverScroller(context, new DecelerateInterpolator(1.6f));
 
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        int screenW = dm.widthPixels;
-        int screenH = dm.heightPixels;
-        computeDimensions(screenW, screenH);
+        gridPaint.setStyle(Paint.Style.STROKE);
+        gridPaint.setStrokeWidth(dp(1));
 
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-
-        // Slow spectrum cycling animator (12s full loop)
-        rgbCycleAnimator = ValueAnimator.ofFloat(0f, 360f);
-        rgbCycleAnimator.setDuration(12000);
-        rgbCycleAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        rgbCycleAnimator.setInterpolator(new LinearInterpolator());
-        rgbCycleAnimator.addUpdateListener(anim -> {
-            currentRgbHue = (float) anim.getAnimatedValue();
-            long now = SystemClock.uptimeMillis();
-            boolean isIdle = (now - lastTouchTime > 10000);
-            if (isIdle) {
-                // Throttle to 60 FPS when idle to conserve battery
-                if ((System.nanoTime() / 16_000_000) % 2 == 0) {
-                    invalidate();
-                }
-            } else {
-                invalidate();
-            }
-        });
-        rgbCycleAnimator.start();
-    }
-
-    private void computeDimensions(int w, int h) {
-        boolean isLandscape = w > h;
-        if (isLandscape) {
-            // Proportional card dimensions locked to screen height
-            cardHeight = (int) (h * 0.58f);
-            cardWidth = (int) (cardHeight * 0.72f);
-        } else {
-            cardWidth = (int) (w * 0.65f);
-            cardHeight = dp(270);
-        }
-        cardWidth = Math.max(dp(200), Math.min(dp(360), cardWidth));
-        cardSpacing = (int) (cardWidth * 0.80f);
-    }
-
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        if (w > 0 && h > 0) {
-            computeDimensions(w, h);
-            for (View card : cardViews) {
-                ViewGroup.LayoutParams lp = card.getLayoutParams();
-                if (lp != null) {
-                    lp.width = cardWidth;
-                    lp.height = cardHeight;
-                    card.setLayoutParams(lp);
-                }
-            }
-            updateCardTransforms();
-        }
+        tileWidth = dp(176);
+        tileHeight = dp(188);
+        tileSpacing = dp(164);
     }
 
     public void setOnCarouselActionListener(OnCarouselActionListener listener) {
@@ -161,227 +126,424 @@ public class RedMagicCarouselView extends FrameLayout {
     }
 
     public void setGames(List<RedMagicGameModel> newGames) {
-        this.games.clear();
+        games.clear();
         if (newGames != null) {
-            this.games.addAll(newGames);
+            games.addAll(newGames);
         }
         rebuildCards();
     }
 
     public RedMagicGameModel getSelectedGame() {
-        if (games.isEmpty()) return null;
         int gameIdx = currentIndex - 1;
         if (gameIdx >= 0 && gameIdx < games.size()) {
             return games.get(gameIdx);
         }
-        return games.get(0);
+        return games.isEmpty() ? null : games.get(0);
+    }
+
+    public void pauseAnimations() {
+        if (rgbAnimator != null) {
+            rgbAnimator.cancel();
+            rgbAnimator = null;
+        }
+    }
+
+    public void resumeAnimations() {
+        if (ThemeManager.isRgbTheme(getContext()) && rgbAnimator == null) {
+            rgbAnimator = ThemeManager.createRgbHueAnimator(getContext(), a -> {
+                currentRgbHue = (float) a.getAnimatedValue();
+                refreshActiveCardBorder();
+                invalidate();
+            });
+            rgbAnimator.start();
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (h > 0 && w > 0) {
+            tileHeight = Math.max(dp(146), Math.min(dp(208), (int) (h * 0.80f)));
+            tileWidth = Math.max(dp(150), Math.min(dp(200), (int) (tileHeight * 0.94f)));
+            tileSpacing = (int) (tileWidth * 0.90f);
+            rebuildCards();
+        }
     }
 
     private void rebuildCards() {
         removeAllViews();
         cardViews.clear();
 
-        // Card 0: "+ Add Games" card
-        View addCard = createAddGamesCard();
-        LayoutParams lpAdd = new LayoutParams(cardWidth, cardHeight, Gravity.CENTER);
-        addView(addCard, lpAdd);
-        cardViews.add(addCard);
+        Context ctx = getContext();
 
-        // Cards 1..N: Installed game cards
-        for (int i = 0; i < games.size(); i++) {
-            final int cardIndex = i + 1;
-            RedMagicGameModel game = games.get(i);
-            View card = createRedMagicCard(game, cardIndex);
-            LayoutParams lp = new LayoutParams(cardWidth, cardHeight, Gravity.CENTER);
-            addView(card, lp);
-            cardViews.add(card);
-        }
-
-        // Start focused on the first game
-        currentIndex = games.isEmpty() ? 0 : 1;
-        currentScrollOffset = currentIndex;
-        post(this::updateCardTransforms);
-    }
-
-    private View createAddGamesCard() {
-        FrameLayout cardRoot = new FrameLayout(getContext());
-
-        RedMagicSlattedCardBg bg = new RedMagicSlattedCardBg(getContext(), false);
-        cardRoot.addView(bg, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        LinearLayout content = new LinearLayout(getContext());
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER);
-
-        TextView plusBox = new TextView(getContext());
-        plusBox.setText("+");
-        plusBox.setTextColor(0xFF90A4AE);
-        plusBox.setTextSize(36f);
-        plusBox.setTypeface(Typeface.DEFAULT);
-        plusBox.setGravity(Gravity.CENTER);
-
-        GradientDrawable pbBg = new GradientDrawable();
-        pbBg.setColor(0xDD17202C);
-        pbBg.setCornerRadius(dp(12));
-        pbBg.setStroke(dp(1.5f), 0xFF37474F);
-        plusBox.setBackground(pbBg);
-
-        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(dp(64), dp(64));
-        pbLp.setMargins(0, 0, 0, dp(16));
-        content.addView(plusBox, pbLp);
-
-        TextView addTv = new TextView(getContext());
-        addTv.setText("Add Games");
-        addTv.setTextColor(0xFFCFD8DC);
-        addTv.setTextSize(12f);
-        addTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        content.addView(addTv);
-
-        cardRoot.addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        cardRoot.setOnClickListener(v -> {
-            lastTouchTime = SystemClock.uptimeMillis();
-            if (currentIndex != 0) {
+        // Index 0: Cleanly Centered "+ Add Games" 3D Tile
+        View addTile = buildAddGamesTile(ctx);
+        addTile.setOnClickListener(v -> {
+            if (Math.round(scrollPosition) != 0) {
                 smoothScrollToIndex(0);
-            } else if (listener != null) {
-                listener.onAddGameRequested();
+            } else {
+                if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
+                if (listener != null) listener.onAddGameRequested();
             }
         });
-        return cardRoot;
+        addTileToContainer(addTile);
+
+        // Index 1..N: Game 3D Tiles
+        for (int i = 0; i < games.size(); i++) {
+            final int cardIdx = i + 1;
+            final RedMagicGameModel game = games.get(i);
+            View gameTile = buildGameTile(ctx, game, cardIdx);
+            addTileToContainer(gameTile);
+        }
+
+        int initialIdx = games.isEmpty() ? 0 : 1;
+        currentIndex = Math.min(currentIndex == 0 ? initialIdx : currentIndex, cardViews.size() - 1);
+        scrollPosition = currentIndex;
+        lastHapticIndex = currentIndex;
+        post(this::updateTileTransforms);
     }
 
-    private View createRedMagicCard(RedMagicGameModel game, int cardIndex) {
-        FrameLayout cardRoot = new FrameLayout(getContext());
+    private void addTileToContainer(View tile) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(tileWidth, tileHeight, Gravity.CENTER);
+        tile.setCameraDistance(10000f * getResources().getDisplayMetrics().density);
+        addView(tile, lp);
+        cardViews.add(tile);
+    }
 
-        // 1. Slatted Metallic Carbon Background with Neon Glow
-        RedMagicSlattedCardBg bg = new RedMagicSlattedCardBg(getContext(), true);
-        cardRoot.addView(bg, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    private View buildAddGamesTile(Context ctx) {
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int accent = ThemeManager.getAccentColor(ctx);
+        int textPrimary = ThemeManager.getTextPrimary(ctx);
+        int textSecondary = ThemeManager.getTextSecondary(ctx);
 
-        // 2. Options dots "•••" at top right
-        TextView dotsBtn = new TextView(getContext());
-        dotsBtn.setText("•••");
-        dotsBtn.setTextColor(0xFFCFD8DC);
-        dotsBtn.setTextSize(14f);
-        dotsBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        dotsBtn.setGravity(Gravity.CENTER);
-        dotsBtn.setPadding(dp(16), dp(12), dp(20), dp(14));
-        LayoutParams dotsLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        cardRoot.addView(dotsBtn, dotsLp);
-        dotsBtn.setOnClickListener(v -> {
-            lastTouchTime = SystemClock.uptimeMillis();
-            HapticEngine.getInstance(getContext()).click();
+        LinearLayout tile = new LinearLayout(ctx);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(cardBg);
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1.4f), border);
+        tile.setBackground(bg);
+
+        TextView plusCircle = new TextView(ctx);
+        plusCircle.setText("+");
+        plusCircle.setTextSize(28);
+        plusCircle.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        plusCircle.setTextColor(accent);
+        plusCircle.setGravity(Gravity.CENTER);
+        GradientDrawable circleBg = new GradientDrawable();
+        circleBg.setShape(GradientDrawable.OVAL);
+        circleBg.setColor(ThemeManager.getSurfaceColor(ctx));
+        circleBg.setStroke(dp(1.5f), accent);
+        plusCircle.setBackground(circleBg);
+        tile.addView(plusCircle, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+        TextView label = new TextView(ctx);
+        label.setText("Add Games");
+        label.setTextSize(13.5f);
+        label.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        label.setTextColor(textPrimary);
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        labelLp.topMargin = dp(12);
+        tile.addView(label, labelLp);
+
+        TextView sub = new TextView(ctx);
+        sub.setText("Import installed titles");
+        sub.setTextSize(10f);
+        sub.setTypeface(ThemeManager.getTypeface(ctx, Typeface.NORMAL));
+        sub.setTextColor(textSecondary);
+        sub.setGravity(Gravity.CENTER);
+        tile.addView(sub);
+
+        return tile;
+    }
+
+    private View buildGameTile(Context ctx, RedMagicGameModel game, int cardIdx) {
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int surface = ThemeManager.getSurfaceColor(ctx);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int accent = ThemeManager.getAccentColor(ctx);
+        int textPrimary = ThemeManager.getTextPrimary(ctx);
+        int textSecondary = ThemeManager.getTextSecondary(ctx);
+
+        LinearLayout tile = new LinearLayout(ctx);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(dp(12), dp(14), dp(12), dp(10));
+
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{cardBg, surface}
+        );
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1.5f), border);
+        tile.setBackground(bg);
+
+        // Rounded App Icon
+        ImageView icon = new ImageView(ctx);
+        if (game.icon != null) {
+            icon.setImageDrawable(game.icon);
+        } else {
+            icon.setImageResource(R.mipmap.ic_launcher);
+        }
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        icon.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(16));
+            }
+        });
+        icon.setClipToOutline(true);
+        icon.setElevation(dp(4));
+        int iconSize = dp(64);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+        iconLp.bottomMargin = dp(10);
+        tile.addView(icon, iconLp);
+
+        // Game Title
+        TextView title = new TextView(ctx);
+        title.setText(game.title);
+        title.setTextSize(13.5f);
+        title.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        title.setTextColor(textPrimary);
+        title.setGravity(Gravity.CENTER);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        tile.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Genre Subtitle
+        TextView genre = new TextView(ctx);
+        genre.setText(game.genre);
+        genre.setTextSize(9.5f);
+        genre.setLetterSpacing(0.08f);
+        genre.setTypeface(ThemeManager.getTypeface(ctx, Typeface.NORMAL));
+        genre.setTextColor(textSecondary);
+        genre.setGravity(Gravity.CENTER);
+        genre.setSingleLine(true);
+        LinearLayout.LayoutParams genreLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        genreLp.bottomMargin = dp(8);
+        tile.addView(genre, genreLp);
+
+        // Action Row (PLAY + Gear)
+        LinearLayout actionRow = new LinearLayout(ctx);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.CENTER);
+
+        TextView btnPlay = new TextView(ctx);
+        btnPlay.setText("▶ PLAY");
+        btnPlay.setTextSize(10.5f);
+        btnPlay.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        btnPlay.setTextColor(ThemeManager.getOnAccentTextColor(ctx));
+        btnPlay.setGravity(Gravity.CENTER);
+        GradientDrawable playBg = new GradientDrawable();
+        playBg.setColor(accent);
+        playBg.setCornerRadius(dp(9));
+        btnPlay.setBackground(playBg);
+        btnPlay.setOnClickListener(v -> {
+            if (Math.round(scrollPosition) != cardIdx) {
+                smoothScrollToIndex(cardIdx);
+                return;
+            }
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).heavyClick();
+            if (listener != null) listener.onGameLaunch(game);
+        });
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+        playLp.rightMargin = dp(6);
+        actionRow.addView(btnPlay, playLp);
+
+        TextView btnCfg = new TextView(ctx);
+        btnCfg.setText("⚙");
+        btnCfg.setTextSize(13f);
+        btnCfg.setTextColor(textPrimary);
+        btnCfg.setGravity(Gravity.CENTER);
+        GradientDrawable cfgBg = new GradientDrawable();
+        cfgBg.setColor(surface);
+        cfgBg.setCornerRadius(dp(9));
+        cfgBg.setStroke(dp(1), border);
+        btnCfg.setBackground(cfgBg);
+        btnCfg.setOnClickListener(v -> {
+            if (Math.round(scrollPosition) != cardIdx) {
+                smoothScrollToIndex(cardIdx);
+                return;
+            }
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
             if (listener != null) listener.onGameConfigure(game);
         });
+        actionRow.addView(btnCfg, new LinearLayout.LayoutParams(dp(32), dp(30)));
 
-        // 3. Center Game Icon in rounded capsule
-        FrameLayout iconHolder = new FrameLayout(getContext());
-        GradientDrawable iconBg = new GradientDrawable();
-        iconBg.setColor(0xEE1A2233);
-        iconBg.setCornerRadius(dp(16));
-        iconBg.setStroke(dp(1.5f), 0xFF546E7A);
-        iconHolder.setBackground(iconBg);
+        tile.addView(actionRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ImageView iconImg = new ImageView(getContext());
-        if (game.icon != null) {
-            iconImg.setImageDrawable(game.icon);
-        } else {
-            iconImg.setImageResource(R.mipmap.ic_launcher);
-        }
-        iconImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LayoutParams imgLp = new LayoutParams(dp(54), dp(54), Gravity.CENTER);
-        iconHolder.addView(iconImg, imgLp);
-
-        LayoutParams holderLp = new LayoutParams(dp(72), dp(72), Gravity.CENTER);
-        cardRoot.addView(iconHolder, holderLp);
-
-        // 4. Bottom Nameplate: Mini square icon + Game Title
-        LinearLayout nameplate = new LinearLayout(getContext());
-        nameplate.setOrientation(LinearLayout.HORIZONTAL);
-        nameplate.setGravity(Gravity.CENTER_VERTICAL);
-        nameplate.setPadding(dp(10), dp(6), dp(12), dp(6));
-
-        GradientDrawable npBg = new GradientDrawable();
-        npBg.setColor(0xDD0C0F17);
-        npBg.setCornerRadius(dp(8));
-        npBg.setStroke(dp(1), 0x44FF1744);
-        nameplate.setBackground(npBg);
-
-        ImageView miniIcon = new ImageView(getContext());
-        if (game.icon != null) miniIcon.setImageDrawable(game.icon);
-        miniIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams miniLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        miniLp.setMargins(0, 0, dp(6), 0);
-        nameplate.addView(miniIcon, miniLp);
-
-        TextView titleTv = new TextView(getContext());
-        titleTv.setText(game.title);
-        titleTv.setTextColor(Color.WHITE);
-        titleTv.setTextSize(11.5f);
-        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setSingleLine(true);
-        nameplate.addView(titleTv);
-
-        LayoutParams npLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        npLp.setMargins(dp(12), 0, dp(12), dp(16));
-        cardRoot.addView(nameplate, npLp);
-
-        cardRoot.setOnClickListener(v -> {
-            lastTouchTime = SystemClock.uptimeMillis();
-            if (cardIndex != currentIndex) {
-                smoothScrollToIndex(cardIndex);
-            } else if (listener != null) {
-                HapticEngine.getInstance(getContext()).click();
-                listener.onGameLaunch(game);
+        tile.setOnClickListener(v -> {
+            if (Math.round(scrollPosition) != cardIdx) {
+                smoothScrollToIndex(cardIdx);
+            } else {
+                if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).heavyClick();
+                if (listener != null) listener.onGameLaunch(game);
             }
         });
 
-        return cardRoot;
+        return tile;
+    }
+
+    private void updateTileTransforms() {
+        if (cardViews.isEmpty()) return;
+
+        int nearest = Math.round(scrollPosition);
+        nearest = Math.max(0, Math.min(cardViews.size() - 1, nearest));
+
+        if (nearest != lastHapticIndex) {
+            lastHapticIndex = nearest;
+            currentIndex = nearest;
+            if (AppConfigStore.isHapticsEnabled(getContext())) {
+                HapticEngine.getInstance(getContext()).tick();
+            }
+        }
+
+        Context ctx = getContext();
+        int activeAccent = ThemeManager.getDynamicThemeAccent(ctx, currentRgbHue);
+        int border = ThemeManager.getCardBorderColor(ctx);
+        int cardBg = ThemeManager.getCardBackgroundColor(ctx);
+        int surface = ThemeManager.getSurfaceColor(ctx);
+
+        for (int i = 0; i < cardViews.size(); i++) {
+            View card = cardViews.get(i);
+            float offset = i - scrollPosition; // 0 = center, -1 = left, +1 = right
+            float absOff = Math.abs(offset);
+
+            // True 3D Cover-Flow Perspective Transform
+            float tx = offset * tileSpacing;
+            float scale = Math.max(0.76f, 1.0f - (absOff * 0.14f));
+            float rotY = clamp(-offset * 24f, -42f, 42f);
+            float alpha = Math.max(0.35f, 1.0f - (absOff * 0.30f));
+            float zDepth = dp(Math.max(1f, 14f - (absOff * 6f)));
+
+            card.setTranslationX(tx);
+            card.setScaleX(scale);
+            card.setScaleY(scale);
+            card.setRotationY(rotY);
+            card.setAlpha(alpha);
+            card.setTranslationZ(zDepth);
+
+            boolean isCenter = (i == nearest && absOff < 0.45f);
+            GradientDrawable bg = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{cardBg, surface}
+            );
+            bg.setCornerRadius(dp(18));
+            bg.setStroke(dp(isCenter ? 2.0f : 1.0f), isCenter ? activeAccent : border);
+            card.setBackground(bg);
+        }
+        invalidate();
+    }
+
+    private void refreshActiveCardBorder() {
+        if (currentIndex < 0 || currentIndex >= cardViews.size()) return;
+        Context ctx = getContext();
+        View card = cardViews.get(currentIndex);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ThemeManager.getCardBackgroundColor(ctx), ThemeManager.getSurfaceColor(ctx)}
+        );
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(2.0f), ThemeManager.getDynamicThemeAccent(ctx, currentRgbHue));
+        card.setBackground(bg);
+    }
+
+    public void smoothScrollToIndex(int targetIndex) {
+        if (cardViews.isEmpty()) return;
+        int clamped = Math.max(0, Math.min(cardViews.size() - 1, targetIndex));
+        cancelActiveMotion();
+
+        snapAnimator = ValueAnimator.ofFloat(scrollPosition, (float) clamped);
+        snapAnimator.setDuration(260L);
+        snapAnimator.setInterpolator(new DecelerateInterpolator(2.0f));
+        snapAnimator.addUpdateListener(a -> {
+            scrollPosition = (float) a.getAnimatedValue();
+            updateTileTransforms();
+        });
+        snapAnimator.start();
+    }
+
+    private void snapToNearest() {
+        int target = Math.round(scrollPosition);
+        smoothScrollToIndex(target);
+    }
+
+    private void cancelActiveMotion() {
+        removeCallbacks(flingRunnable);
+        if (scroller != null && !scroller.isFinished()) scroller.abortAnimation();
+        if (snapAnimator != null) {
+            snapAnimator.cancel();
+            snapAnimator = null;
+        }
     }
 
     @Override
-    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-        super.onLayout(changed, left, top, right, bottom);
-        updateCardTransforms();
-    }
-
-    private void updateCardTransforms() {
-        checkHapticTrigger();
-        for (int i = 0; i < cardViews.size(); i++) {
-            View card = cardViews.get(i);
-            float offsetFromCenter = (i - currentScrollOffset);
-
-            float transX = offsetFromCenter * cardSpacing;
-            card.setTranslationX(transX);
-            card.setTranslationY(-dp(14));
-
-            float rotY = -offsetFromCenter * 24f;
-            rotY = Math.max(-36f, Math.min(36f, rotY));
-            card.setRotationY(rotY);
-
-            float dist = Math.abs(offsetFromCenter);
-            float scale = 1.05f - Math.min(1.0f, dist * 0.20f);
-            card.setScaleX(scale);
-            card.setScaleY(scale);
-
-            float alpha = 1.0f - Math.min(1.0f, dist * 0.35f);
-            card.setAlpha(Math.max(0.40f, alpha));
-
-            card.setTranslationZ((1.0f - Math.min(1.0f, dist)) * 32f);
-
-            View bg = card instanceof FrameLayout && ((FrameLayout) card).getChildCount() > 0
-                    ? ((FrameLayout) card).getChildAt(0) : null;
-            if (bg instanceof RedMagicSlattedCardBg) {
-                ((RedMagicSlattedCardBg) bg).setActive(dist < 0.4f);
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelActiveMotion();
+            downX = ev.getX();
+            lastTouchX = downX;
+            isDragging = false;
+            if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+            velocityTracker.clear();
+            velocityTracker.addMovement(ev);
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (Math.abs(ev.getX() - downX) > touchSlop) {
+                isDragging = true;
+                return true;
             }
         }
+        return super.onInterceptTouchEvent(ev);
     }
 
-    private void checkHapticTrigger() {
-        int rounded = Math.round(currentScrollOffset);
-        if (rounded != lastHapticCardIndex && rounded >= 0 && rounded < cardViews.size()) {
-            lastHapticCardIndex = rounded;
-            HapticEngine.getInstance(getContext()).tick();
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+        velocityTracker.addMovement(ev);
+
+        int action = ev.getActionMasked();
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                cancelActiveMotion();
+                downX = ev.getX();
+                lastTouchX = downX;
+                return true;
+
+            case MotionEvent.ACTION_MOVE:
+                float dx = ev.getX() - lastTouchX;
+                lastTouchX = ev.getX();
+                float maxPos = Math.max(0f, cardViews.size() - 1f);
+                scrollPosition = clamp(scrollPosition - (dx / Math.max(1f, tileSpacing)), -0.25f, maxPos + 0.25f);
+                updateTileTransforms();
+                return true;
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                velocityTracker.computeCurrentVelocity(1000, maxFlingVel);
+                float vx = velocityTracker.getXVelocity();
+                velocityTracker.recycle();
+                velocityTracker = null;
+                isDragging = false;
+
+                if (Math.abs(vx) > minFlingVel && !cardViews.isEmpty()) {
+                    int startX = (int) (scrollPosition * tileSpacing);
+                    int maxX = Math.max(0, (cardViews.size() - 1) * tileSpacing);
+                    scroller.fling(startX, 0, (int) -vx, 0, 0, maxX, 0, 0, dp(24), 0);
+                    postOnAnimation(flingRunnable);
+                } else {
+                    snapToNearest();
+                }
+                return true;
         }
+        return super.onTouchEvent(ev);
     }
 
     @Override
@@ -391,259 +553,58 @@ public class RedMagicCarouselView extends FrameLayout {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        float cx = w / 2f;
-        float cy = h * 0.44f;
+        Context ctx = getContext();
+        int accent = ThemeManager.getDynamicThemeAccent(ctx, currentRgbHue);
+        int baseBg = ThemeManager.getBackgroundColor(ctx);
+        canvas.drawColor(baseBg);
 
-        Context context = getContext();
-        int accentColor = ThemeManager.getDynamicThemeAccent(context, currentRgbHue);
-        int baseBgColor = ThemeManager.getBackgroundColor(context);
+        // Ambient center glow behind active 3D tile
+        float cx = w * 0.5f;
+        float cy = h * 0.55f;
+        bgGlowPaint.setShader(new RadialGradient(cx, cy, Math.max(w, h) * 0.42f,
+                new int[]{Color.argb(50, Color.red(accent), Color.green(accent), Color.blue(accent)), Color.TRANSPARENT},
+                new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, w, h, bgGlowPaint);
 
-        // 1. Base theme ambient backdrop
-        canvas.drawColor(baseBgColor);
+        // Optional cybernetic perspective floor grid
+        if (AppConfigStore.getBoolean(ctx, AppConfigStore.KEY_BG_GRID_ENABLED, true)) {
+            float horizonY = h * 0.56f;
+            gridPaint.setShader(new LinearGradient(0, horizonY, 0, h,
+                    Color.argb(65, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Color.argb(12, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Shader.TileMode.CLAMP));
 
-        // 2. Focused Card Dynamic Ambient Radial Flare (fills bare black void)
-        float activeCardOffset = (currentIndex - currentScrollOffset) * cardSpacing;
-        float flareCx = cx + activeCardOffset;
-        float flareRadius = Math.max(w, h) * 0.55f;
-
-        int flareCore = (accentColor & 0x00FFFFFF) | 0x44000000;
-        int flareMid = (accentColor & 0x00FFFFFF) | 0x18000000;
-        RadialGradient flareShader = new RadialGradient(
-                flareCx, cy, flareRadius,
-                new int[]{flareCore, flareMid, 0x00000000},
-                new float[]{0f, 0.45f, 1f},
-                Shader.TileMode.CLAMP
-        );
-        bgGlowPaint.setShader(flareShader);
-        canvas.drawCircle(flareCx, cy, flareRadius, bgGlowPaint);
-
-        // 3. Cybernetic Perspective Floor Grid
-        float floorY = h * 0.60f;
-        int gridColor = (accentColor & 0x00FFFFFF) | 0x22000000;
-        bgGridPaint.setColor(gridColor);
-
-        // Horizontal perspective rungs
-        for (int i = 0; i < 7; i++) {
-            float prog = (float) Math.pow(i / 6.0f, 1.8f);
-            float y = floorY + prog * (h - floorY);
-            canvas.drawLine(0, y, w, y, bgGridPaint);
+            for (int i = 0; i <= 5; i++) {
+                float t = (i / 5f);
+                float y = horizonY + (t * t) * (h - horizonY);
+                canvas.drawLine(0, y, w, y, gridPaint);
+            }
+            for (int col = -6; col <= 6; col++) {
+                float topX = cx + col * (w * 0.08f);
+                float botX = cx + col * (w * 0.24f);
+                canvas.drawLine(topX, horizonY, botX, h, gridPaint);
+            }
         }
-
-        // Radiating perspective lines with parallax scroll drift
-        float parallaxShift = (currentScrollOffset % 1.0f) * dp(32);
-        for (float x = -w * 0.2f; x <= w * 1.2f; x += dp(56)) {
-            gridPath.reset();
-            gridPath.moveTo(cx + (x - cx) * 0.25f, floorY);
-            gridPath.lineTo(x + parallaxShift, h);
-            canvas.drawPath(gridPath, bgGridPaint);
-        }
-
-        // 4. Subtle Top Cyber Perimeter Scanline
-        int topEdgeColor = (accentColor & 0x00FFFFFF) | 0x28000000;
-        bgGridPaint.setColor(topEdgeColor);
-        canvas.drawLine(0, dp(2), w, dp(2), bgGridPaint);
     }
 
     @Override
-    public boolean onInterceptTouchEvent(MotionEvent ev) {
-        lastTouchTime = SystemClock.uptimeMillis();
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                lastTouchX = ev.getX();
-                isDragging = false;
-                if (velocityTracker == null) {
-                    velocityTracker = VelocityTracker.obtain();
-                } else {
-                    velocityTracker.clear();
-                }
-                velocityTracker.addMovement(ev);
-                if (scrollAnimator != null && scrollAnimator.isRunning()) {
-                    scrollAnimator.cancel();
-                    isDragging = true;
-                }
-                break;
-            case MotionEvent.ACTION_MOVE:
-                float dx = ev.getX() - lastTouchX;
-                if (Math.abs(dx) > touchSlop) {
-                    isDragging = true;
-                    lastTouchX = ev.getX();
-                    return true;
-                }
-                break;
-        }
-        return isDragging;
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        resumeAnimations();
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     @Override
-    public boolean onTouchEvent(MotionEvent ev) {
-        lastTouchTime = SystemClock.uptimeMillis();
-        if (velocityTracker == null) {
-            velocityTracker = VelocityTracker.obtain();
-        }
-        velocityTracker.addMovement(ev);
-
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                lastTouchX = ev.getX();
-                if (scrollAnimator != null && scrollAnimator.isRunning()) {
-                    scrollAnimator.cancel();
-                }
-                return true;
-
-            case MotionEvent.ACTION_MOVE:
-                float dx = ev.getX() - lastTouchX;
-                lastTouchX = ev.getX();
-                float offsetDelta = -dx / (float) cardSpacing;
-                currentScrollOffset += offsetDelta;
-
-                float minOffset = -0.3f;
-                float maxOffset = Math.max(0, cardViews.size() - 1) + 0.3f;
-                currentScrollOffset = Math.max(minOffset, Math.min(maxOffset, currentScrollOffset));
-
-                updateCardTransforms();
-                invalidate();
-                return true;
-
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                velocityTracker.computeCurrentVelocity(1000);
-                float xVel = velocityTracker.getXVelocity();
-
-                int targetIndex = Math.round(currentScrollOffset);
-                if (Math.abs(xVel) > 400) {
-                    if (xVel < 0) {
-                        targetIndex = (int) Math.floor(currentScrollOffset + 0.8f);
-                    } else {
-                        targetIndex = (int) Math.ceil(currentScrollOffset - 0.8f);
-                    }
-                }
-                targetIndex = Math.max(0, Math.min(cardViews.size() - 1, targetIndex));
-                smoothScrollToIndex(targetIndex);
-
-                velocityTracker.recycle();
-                velocityTracker = null;
-                return true;
-        }
-        return super.onTouchEvent(ev);
+    protected void onDetachedFromWindow() {
+        cancelActiveMotion();
+        pauseAnimations();
+        super.onDetachedFromWindow();
     }
 
-    public void smoothScrollToIndex(int targetIndex) {
-        if (cardViews.isEmpty()) return;
-        targetIndex = Math.max(0, Math.min(cardViews.size() - 1, targetIndex));
-        currentIndex = targetIndex;
-
-        if (scrollAnimator != null && scrollAnimator.isRunning()) {
-            scrollAnimator.cancel();
-        }
-
-        scrollAnimator = ValueAnimator.ofFloat(currentScrollOffset, targetIndex);
-        scrollAnimator.setDuration(260);
-        scrollAnimator.setInterpolator(new DecelerateInterpolator(1.8f));
-        scrollAnimator.addUpdateListener(animation -> {
-            currentScrollOffset = (float) animation.getAnimatedValue();
-            updateCardTransforms();
-            invalidate();
-        });
-        scrollAnimator.start();
+    private static float clamp(float val, float min, float max) {
+        return Math.max(min, Math.min(max, val));
     }
 
-    private int dp(float val) {
-        return (int) (val * getResources().getDisplayMetrics().density + 0.5f);
-    }
-
-    private static class RedMagicSlattedCardBg extends View {
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint slatPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint slatShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path cardPath = new Path();
-
-        private boolean isActive = false;
-        private final boolean isGameCard;
-
-        public RedMagicSlattedCardBg(Context context, boolean isGameCard) {
-            super(context);
-            this.isGameCard = isGameCard;
-            init();
-        }
-
-        private void init() {
-            fillPaint.setStyle(Paint.Style.FILL);
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(3.5f);
-
-            slatPaint.setStyle(Paint.Style.STROKE);
-            slatPaint.setStrokeWidth(12f);
-            slatPaint.setColor(0xFF263238);
-
-            slatShadowPaint.setStyle(Paint.Style.STROKE);
-            slatShadowPaint.setStrokeWidth(3f);
-            slatShadowPaint.setColor(0x88000000);
-        }
-
-        public void setActive(boolean active) {
-            if (this.isActive != active) {
-                this.isActive = active;
-                invalidate();
-            }
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            float slant = w * 0.12f;
-
-            cardPath.reset();
-            cardPath.moveTo(slant, 0);
-            cardPath.lineTo(w, 0);
-            cardPath.lineTo(w - slant, h);
-            cardPath.lineTo(0, h);
-            cardPath.close();
-
-            // Card Base Fill
-            fillPaint.setShader(new LinearGradient(
-                    0, 0, w, h,
-                    new int[]{0xFF1C2230, 0xFF10141E, 0xFF0B0E16},
-                    null, Shader.TileMode.CLAMP
-            ));
-            canvas.drawPath(cardPath, fillPaint);
-
-            // Diagonal Metallic Slats
-            canvas.save();
-            canvas.clipPath(cardPath);
-
-            int slatSpacing = 32;
-            for (int x = -h; x < w + h; x += slatSpacing) {
-                canvas.drawLine(x, 0, x + h * 0.6f, h, slatPaint);
-                canvas.drawLine(x + 6f, 0, x + h * 0.6f + 6f, h, slatShadowPaint);
-            }
-            canvas.restore();
-
-            Context ctx = getContext();
-            int accent = ThemeManager.getAccentColor(ctx);
-            int secondary = ThemeManager.getAccentSecondary(ctx);
-
-            if (isActive && isGameCard) {
-                borderPaint.setStrokeWidth(4.5f);
-                borderPaint.setShader(new LinearGradient(
-                        0, 0, w, h,
-                        new int[]{secondary, accent, secondary, accent},
-                        null, Shader.TileMode.CLAMP
-                ));
-            } else {
-                borderPaint.setStrokeWidth(2f);
-                borderPaint.setShader(new LinearGradient(
-                        0, 0, 0, h,
-                        new int[]{(accent & 0x00FFFFFF) | 0x88000000, 0x44263238, 0x2210141E},
-                        null, Shader.TileMode.CLAMP
-                ));
-            }
-            canvas.drawPath(cardPath, borderPaint);
-        }
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }
