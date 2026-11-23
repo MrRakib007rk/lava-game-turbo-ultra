@@ -245,6 +245,8 @@ public class OverlayService extends Service {
         boolean isEarlyThrottleRisk;
         String throttleWarningMsg;
         int activeFps = 0;
+        boolean hasTrueFps = false;
+        int displayHz = 120;
         float currentTempC = 0f;
         float cpuTempC = 0f;
         float gpuTempC = 0f;
@@ -1560,7 +1562,11 @@ public class OverlayService extends Service {
             edgeHandleStatusDot.setBackground(createCircleDrawable(snap.statusColor));
         }
         if (edgeHandleFpsText != null) {
-            edgeHandleFpsText.setText(snap.activeFps > 0 ? String.valueOf(snap.activeFps) : "FPS");
+            if (snap.hasTrueFps && snap.activeFps > 0) {
+                edgeHandleFpsText.setText(String.valueOf(snap.activeFps));
+            } else {
+                edgeHandleFpsText.setText(snap.displayHz + "Hz");
+            }
             edgeHandleFpsText.setTextColor(snap.isThermalOverheat ? 0xFFFF1744 : (snap.isEarlyThrottleRisk ? 0xFFFF9100 : 0xFFE2F1F8));
         }
         if (isMinimizedToEdge) {
@@ -1606,7 +1612,7 @@ public class OverlayService extends Service {
             } catch (Throwable ignored) {}
             dualWingCockpitView.updateTelemetry(
                     cachedCpuGhz,
-                    snap.activeFps,
+                    snap.hasTrueFps ? snap.activeFps : 0,
                     batPct,
                     tempC,
                     cachedNetSpeed,
@@ -1717,11 +1723,13 @@ public class OverlayService extends Service {
                 : "Offline";
 
         GameFpsInfo gameInfo = readSurfaceFlingerGameFps();
-        boolean isGameActive = gameInfo.isActive && gameInfo.fps > 0;
-        int activeFps = isGameActive ? gameInfo.fps : (currentUiFps > 0 ? currentUiFps : (int) Math.round(hz > 0 ? hz : 120));
-        String fpsText = Integer.toString(activeFps);
-        String fpsMetricLabel = isGameActive ? "GAME FPS   " : "UI FPS     ";
-        String displayHz = hz > 0 ? String.format(Locale.US, "%.1f Hz", hz) : "120.0 Hz";
+        boolean isElevated = PrivilegeManager.getInstance(this).isElevated();
+        boolean hasTrueGameFps = isElevated && gameInfo.isActive && gameInfo.fps > 0;
+        int activeFps = hasTrueGameFps ? gameInfo.fps : -1;
+        int displayHz = (int) Math.round(hz > 0 ? hz : 120);
+        String fpsText = hasTrueGameFps ? Integer.toString(activeFps) : "--";
+        String fpsMetricLabel = hasTrueGameFps ? "GAME FPS   " : "DISPLAY HZ ";
+        String displayHzStr = hz > 0 ? String.format(Locale.US, "%.1f Hz", hz) : "120.0 Hz";
 
         float cpuT = gameInfo.cpuTemp;
         float gpuT = gameInfo.gpuTemp;
@@ -1790,14 +1798,16 @@ public class OverlayService extends Service {
         String onePctLowText = onePctLowFps > 0 ? onePctLowFps + " FPS" : "N/A";
         String powerText = powerWatts > 0f ? String.format(Locale.US, "%.2f W", powerWatts) : "";
 
-        String fpsHeader = fpsMetricLabel + fpsText + (onePctLowFps > 0 && isGameActive ? " (1% LOW: " + onePctLowText + ")" : "")
-                + "\nDISPLAY    " + displayHz + "\n";
+        String fpsHeader = hasTrueGameFps
+                ? (fpsMetricLabel + fpsText + (onePctLowFps > 0 ? " (1% LOW: " + onePctLowText + ")" : "") + "\nDISPLAY    " + displayHzStr + "\n")
+                : ("DISPLAY    " + displayHzStr + "  (NO GAME FPS)\n");
         String gpu = gameInfo.isActive ? gameInfo.gpuLoad : "N/A";
         if (gameInfo.isActive && !"N/A".equals(gameInfo.cpuLoad)) cpu = gameInfo.cpuLoad;
 
         SharedPreferences mini = getSharedPreferences(PREFS, MODE_PRIVATE);
-        StringBuilder strip = new StringBuilder("FPS ").append(fpsText).append("   CPU ").append(cpu).append("   GPU ").append(gpu);
-        if (mini.getBoolean("mini_extra_0", false)) strip.append("   ").append(displayHz);
+        StringBuilder strip = new StringBuilder(hasTrueGameFps ? ("FPS " + fpsText) : (displayHz + "Hz"))
+                .append("   CPU ").append(cpu).append("   GPU ").append(gpu);
+        if (mini.getBoolean("mini_extra_0", false) && hasTrueGameFps) strip.append("   ").append(displayHzStr);
         if (mini.getBoolean("mini_extra_1", false)) strip.append("   Battery ").append(tempText);
         if (mini.getBoolean("mini_extra_2", false)) strip.append("   Charge ").append(levelText);
         if (mini.getBoolean("mini_extra_3", false)) strip.append("   RAM ").append(ramPct).append("%");
@@ -1805,9 +1815,12 @@ public class OverlayService extends Service {
         if (mini.getBoolean("mini_extra_5", false)) strip.append("   GPU temp ").append(gpuTemp);
         snap.miniText = strip.toString().replaceAll("(?<! ) (?! )", "\u00a0");
         snap.activeFps = activeFps;
+        snap.hasTrueFps = hasTrueGameFps;
+        snap.displayHz = displayHz;
+
         // Auto-Session Recording for Recognized Esports Games
         boolean isEsports = isEsportsGame(gameInfo.game);
-        if (gameInfo.isActive && gameInfo.fps > 0 && isEsports) {
+        if (hasTrueGameFps && isEsports) {
             if (!BenchmarkEngine.isRecording()) {
                 try {
                     com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).startSession(this, gameInfo.game, tempC, batteryLevel);
@@ -1815,15 +1828,17 @@ public class OverlayService extends Service {
                 BenchmarkEngine.startSession(gameInfo.game, tempC, batteryLevel, reportCard -> {
                     mainHandler.post(() -> showBenchmarkReportDialog(reportCard));
                 });
-                mainHandler.post(() -> Toast.makeText(this, " Match Session Auto-Recording: " + gameInfo.game, Toast.LENGTH_SHORT).show());
+                mainHandler.post(() -> Toast.makeText(this, "Match Session Auto-Recording: " + gameInfo.game, Toast.LENGTH_SHORT).show());
             }
         }
 
         if (BenchmarkEngine.isRecording()) {
-            BenchmarkEngine.recordSample(this, activeFps, tempC, batteryLevel);
-            try {
-                com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).recordSample(this, activeFps, tempC, batteryLevel);
-            } catch (Throwable ignored) {}
+            if (hasTrueGameFps) {
+                BenchmarkEngine.recordSample(this, activeFps, tempC, batteryLevel);
+                try {
+                    com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).recordSample(this, activeFps, tempC, batteryLevel);
+                } catch (Throwable ignored) {}
+            }
             if (!gameInfo.isActive || !isEsports) {
                 outOfGameSeconds++;
                 if (outOfGameSeconds >= 6) { // 6 consecutive seconds out of game
@@ -1832,7 +1847,7 @@ public class OverlayService extends Service {
                     try {
                         com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).stopSession(this, tempC, batteryLevel);
                     } catch (Throwable ignored) {}
-                    mainHandler.post(() -> Toast.makeText(this, " Match Ended! Session Report Saved.", Toast.LENGTH_LONG).show());
+                    mainHandler.post(() -> Toast.makeText(this, "Match Ended! Session Report Saved.", Toast.LENGTH_LONG).show());
                 }
             } else {
                 outOfGameSeconds = 0;
