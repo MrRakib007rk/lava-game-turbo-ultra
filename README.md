@@ -1,127 +1,162 @@
-# 🔥 Lava Game Turbo App
+# Lava // Game Turbo Ultra
 
-> **High-performance Android Gaming Dashboard & HUD**  
-> Developed by **RK GamerXtec** | Powered by **Xtech Technologies**
+[![Release](https://img.shields.io/github/v/release/MrRakib007rk/lava-game-turbo-ultra?label=release&color=00E5FF)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/releases/latest)
+[![Android CI](https://img.shields.io/github/actions/workflow/status/MrRakib007rk/lava-game-turbo-ultra/android-build.yml?label=android%20build)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/actions)
+[![Platform](https://img.shields.io/badge/Android-8.0%E2%80%9316%20(API%2026%E2%80%9336)-3DDC84)](https://developer.android.com)
+[![License](https://img.shields.io/badge/License-Proprietary-FF1744)](./LICENSE)
 
----
-
-## 🚀 Overview
-
-**Lava Game Turbo App** is a professional-grade Android gaming performance dashboard featuring a real-time HUD overlay, hardware governor controls, and an esports telemetry suite. Built for competitive gamers who demand the edge.
-
----
-
-## ✨ Key Features
-
-### 🎮 App Identity
-- Official branding: **Lava Game Turbo App**
-- Developer: **RK GamerXtec** | Company: **Xtech Technologies**
-
-### ⚡ Sleek High-Tech Loading Interface
-- Immersive dark cyber gaming splash screen with glowing pulsating logo
-- Dynamic step-by-step progress: *"Initializing Hardware Engine..." → "LAVA TURBO READY!"*
-- Developer & company credits displayed prominently on launch
-
-### 🛡️ Legal & Privacy Compliance
-- Comprehensive **Terms & Conditions** (service scope, hardware governor safety, overlay permissions, fair-play guarantee)
-- **Privacy Policy**: zero personal data collection, 100% on-device local telemetry, local SharedPreferences storage
-- Dedicated tabbed policy modal
-
-### 🔧 Hardware Performance Governor
-| Mode | CPU Freq | Refresh Rate | Latency |
-|------|----------|--------------|---------|
-| **TURBO** | 2.50 GHz locked | 120Hz VSYNC | 250ms Esports |
-| **BALANCED** | Dynamic | Adaptive | Standard |
-| **ECO** | Standard | 60Hz cap | Battery saver |
-
-### 📊 Live Telemetry & Floating Overlay (HUD)
-- Real-time: FPS (SurfaceFlinger), CPU %, Battery temp °C & voltage, Ping ms & jitter, Active game detection
-- **Ghost Touch-Through Mode** (`FLAG_NOT_TOUCHABLE`): 100% touches pass into game
-- **Magnetic Edge Snapping**: smooth decelerated snap to screen edges
-- Supported games: Free Fire MAX, CODM, Delta Force, BGMI, MLBB
-
-### 🏆 Esports Gaming Suite
-- CPU/GPU frequency governors
-- Network ping optimizer
-- Game auto-launch profiles
-- In-game FPS counter overlay
+> **Lightweight, Zero-Ad, Hardware-Honest Android Game Space, Tactical HUD Overlay & Telemetry Suite**  
+> Developed by **RK GamerXtec** | **Xtech Technologies**
 
 ---
 
-## 📱 Requirements
+## Overview
 
-| Spec | Value |
-|------|-------|
-| **Min SDK** | Android 8.0 (API 26) |
-| **Target SDK** | Android 15 (API 35) |
-| **Compile SDK** | 35 |
-| **Language** | Java 17 |
-| **Version** | 2.0 (versionCode 3) |
+**Lava // Game Turbo Ultra (`v2.1.0`)** is a native Android performance cockpit and gaming launcher built with Java 17, Kotlin, Jetpack Compose Material 3, Room, and optional Shizuku (`UID 2000`) elevation.
+
+Designed for near-stock Android 10–16 devices (engineered and field-tested on **MediaTek Dimensity 7300 / MT6878**), it rejects fake "RAM booster" animations and spoofed metrics in favor of verifiable Android OS controls, real SurfaceFlinger frame-time sampling, hardware audio DSP verification, and crash-safe state recovery.
 
 ---
 
-## 🏗️ Project Structure
+## Release Downloads (`v2.1.0`)
 
-```
-LavaGamingDashboard/
-├── app/
-│   └── src/main/
-│       ├── java/com/rk/lavadashboard/   # Core Java source
-│       ├── res/                          # Resources (layouts, drawables, strings)
-│       └── AndroidManifest.xml
-├── gradle/                               # Gradle wrapper
-├── .github/workflows/                    # CI/CD (Android build pipeline)
-├── build.gradle                          # Root build config
-├── settings.gradle                       # Project name & module settings
-└── README.md
-```
+- **Signed GitHub Full APK (`1.56 MiB` / `1,631,573` bytes R8-optimized)**:  
+  [Download from GitHub Releases (`v2.1.0`)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/releases/tag/v2.1.0)
+- **Verify Integrity**:
+  ```powershell
+  Get-FileHash .\LavaGameTurbo-v2.1.0-githubFull.apk -Algorithm SHA256
+  ```
+  Compare against [`SHA256SUMS.txt`](./SHA256SUMS.txt) (`5c39d3233a193f27e642e3bfed2b802c3592ac7ca9d7e18ecaf53c2c287a61bd`).
 
 ---
 
-## 🔨 Build Instructions
+## Key Features & Privilege Architecture
 
-### Prerequisites
-- **Android Studio** Ladybug or newer
-- **JDK 17**
-- **Android SDK** with API 26–35
+### Tier 1 — Standard Android APIs (Works Without Shizuku or Root)
+- **3D Game Space Launcher**: Switch between **Reactor Core** (live-icon orbital core with 2/3-card layout) and **3D Perspective Tile Carousel** (`OverScroller` fling physics + haptic detents), plus custom app onboarding and launch animations.
+- **Tactical Glass Side-Blade & Dual-Wing Cockpit**:
+  - **Tactical Blade (Default)**: Right-anchored frosted-glass drawer (`<= 44%` screen width / max `340dp`) with API 31+ `FLAG_BLUR_BEHIND`, 4-card telemetry strip, live `FrameTimeSparklineView`, hardware brightness/volume sliders, 2-column glowing toggle grid, and zero-drain `ACTION_SCREEN_OFF` standby pause.
+  - **Dual-Wing Cockpit (Optional)**: Full landscape telemetry cockpit selectable in Settings.
+- **Always-On Draggable Mini-Stats Strip**: Compact MangoHud-style single-line translucent bar showing live SurfaceFlinger FPS, dual-cluster CPU clocks (`B:2.20 L:1.40G`), Battery Temp, and compact RAM (`used/totalG`), with screen-clamped drag persistence and Touch Lock pass-through (`FLAG_NOT_TOUCHABLE`).
+- **Dual-Cluster CPU Telemetry**: Direct Java `FileReader` sampling of `policy4` (Cortex-A78 Big) and `policy0` (Cortex-A55 Little) sysfs nodes with thermal clock-drop highlighting (`#FFB300` amber when A78 drops under sustained heat).
+- **Pro Crosshair Studio**: Hardware-accelerated center aiming reticle (`Dot`, `Cross`, `Circle-Dot`, `Sniper T`) with per-game persistence (`CrosshairPrefs`) and live X/Y pixel offset calibration on long-press.
+- **Battery Diagnostics & Power Control**: Live normalized charging wattage (`W`), speed classification (`FAST` / `STANDARD` / `SLOW`), signed `mA` current, `mV` voltage, cycle count, thermal headroom, OS fuel gauge + 1.15x CV-taper fallback `"Full in ... (by h:mm a)"` ETA, and per-app drain ranking.
+- **Match History & 1080x640 PNG Card Exporter**: Offline Room database archive (`MatchHistoryActivity`) with 2x2 KPI breakdown (`Avg FPS`, `1% Low`, `Peak Battery Temp`, `Throttle Events`) and 1-tap `1080x640` PNG telemetry card rendering + sharing (`BenchmarkCardRenderer`) showing dynamic `Build.MODEL` / `Build.SOC_MODEL`.
+- **Esports Audio Equalizer & Gaming Protections**: 5-band hardware `Equalizer` (`2.5kHz–4kHz` footsteps tuning with live DSP readout), `NotificationListenerService` DND Shield, Call Silence (`AudioManager` + automatic exit restore), Anti-Dim brightness lock, and floating Scratchpad Notes / Web Helper.
+- **Read-Only Anti-Cheat Risk Classifier**: Displays Tier 1 / Tier 2 / Tier 3 compatibility badges per title without ever modifying game files or memory.
+- **First-Launch Setup Checklist**: Interactive two-pane onboarding (`SetupWizardActivity`) tracking Overlay, Usage Access, DND Policy, and Modify System Settings readiness.
 
-### Clone & Build
+### Tier 2 — Optional Shizuku Elevation (`UID 2000`, No Root Required)
+> [!NOTE]
+> Shizuku features are compiled only in the `githubFull` flavor (`BuildConfig.ENABLE_SHIZUKU_TOOLS = true`) and are cleanly disabled in the `playStore` flavor.
 
-```bash
-git clone https://github.com/YOUR_USERNAME/lava-game-turbo-app.git
-cd lava-game-turbo-app
-./gradlew assembleDebug
-```
+- **Real SurfaceFlinger Game FPS & 1% Low**: Frame-accurate FPS tracking (including Android 16 BLAST `--timestats` support) — **never** fakes display refresh rate as game FPS.
+- **Per-Game Android GameManager Overrides**: `cmd game mode custom` + `--downscale` (`90% / 85% / 75%`) and `--fps` (`60 / 90 / 120` sync).
+- **Gaming DPI Override (`wm density`)**: Per-session density scaling with crash-safe exit restoration (`GameExitStateRestorer` + `StateSnapshotEngine`).
+- **Hotspot-Safe Net Shield**: Throttles background app standby buckets + holds `WIFI_MODE_FULL_LOW_LATENCY` without touching `cmd netpolicy` Data Saver so mobile hotspots stay uninterrupted.
+- **Clutch Snap**: Instant shell screenshot (`screencap`) saved directly to Pictures without system confirmation popups.
 
-### Install on Device
-```bash
-adb install app/build/outputs/apk/debug/app-debug.apk
-```
+> [!IMPORTANT]
+> **Honest Hardware Boundary (SELinux Enforcing, Unrooted Devices)**  
+> On stock Android 14–16 devices without root (`UID 0`), GPU load/clock and SoC thermal-zone sysfs paths are blocked by SELinux. Lava // Game Turbo Ultra **never fabricates** GPU% or SoC °C; it honestly displays Battery Temp, ADPF Thermal Headroom, CPU cluster clocks, RAM, and Display/Game FPS.
 
 ---
 
-## 🔐 Permissions Required
+## Dual Build Flavors
+
+| Flavor | Target Distribution | `ENABLE_SHIZUKU_TOOLS` | Root Controls |
+| :--- | :--- | :---: | :---: |
+| **`githubFull`** | GitHub Releases (Full Feature Set) | `true` | Optional (`UID 0` gated) |
+| **`playStore`** | Google Play Standard Compliance | `false` | Hidden |
+
+---
+
+## Tech Stack & Specifications
+
+| Component | Detail |
+| :--- | :--- |
+| **Package ID** | `com.rk.lavadashboard` |
+| **Version** | `2.1` (`versionCode 4`) |
+| **SDK** | `minSdk 26` (Android 8.0) / `compileSdk 36` / `targetSdk 36` (Android 16) |
+| **Languages** | Java 17 + Kotlin (JVM 17) |
+| **UI Architecture** | Jetpack Compose BOM `2024.10.01` (Material 3) + Hardware-Accelerated Custom Canvas Views |
+| **Persistence** | AndroidX Room `2.6.1` (`TelemetryDatabase`) + `SharedPreferences` (`AppConfigStore`) |
+| **Shizuku SDK** | `dev.rikka.shizuku:api` & `provider` `13.1.5` |
+| **Release Build** | R8 full minification (`minifyEnabled true`, `shrinkResources true`) |
+
+---
+
+## Permissions Explained (`AndroidManifest.xml`)
 
 | Permission | Purpose |
-|-----------|---------|
-| `SYSTEM_ALERT_WINDOW` | Floating HUD overlay |
-| `FOREGROUND_SERVICE` | Background telemetry |
-| `READ_PHONE_STATE` | Active game detection |
-| `INTERNET` | Ping latency measurement |
+| :--- | :--- |
+| `SYSTEM_ALERT_WINDOW` | Tactical Blade, Dual-Wing Cockpit, Mini-Stats Strip, Pro Crosshair, and Floating Notes/Browser |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` | Persistent in-game telemetry service with zero-drain `ACTION_SCREEN_OFF` pause |
+| `PACKAGE_USAGE_STATS` | Foreground game detection (`auto-HUD` / state restore) and Per-App Battery Drain list |
+| `ACCESS_NOTIFICATION_POLICY` | Gaming DND Shield interruption filter & Incoming Call Silence |
+| `WRITE_SETTINGS` | Anti-Dim Screen Lock and in-game hardware Brightness slider |
+| `MODIFY_AUDIO_SETTINGS` | 5-band Footsteps Audio Equalizer (`EsportsAudioEngine`) |
+| `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` / `CHANGE_WIFI_STATE` / `INTERNET` | Wi-Fi low-latency lock and live ping measurement |
+| `KILL_BACKGROUND_PROCESSES` / `POST_NOTIFICATIONS` / `VIBRATE` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | RAM cleanup, HUD notification controls, UI haptics, and reliable telemetry timing |
 
 ---
 
-## 👨‍💻 Developer
+## Project Structure
 
-| | |
-|---|---|
-| **Developer** | RK GamerXtec |
-| **Company** | Xtech Technologies |
-| **Package** | `com.rk.lavadashboard` |
-| **License** | Proprietary |
+```text
+lava-game-turbo-ultra/
+├── .github/workflows/
+│   └── android-build.yml                # Dual-flavor CI build workflow
+├── app/
+│   ├── build.gradle                     # Dual flavors (githubFull / playStore) & R8 release config
+│   ├── proguard-rules.pro               # R8 keep rules for Room, Shizuku AIDL & overlay views
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── assets/                      # Game catalog JSON & daemon shell helpers
+│       ├── java/com/rk/lavadashboard/
+│       │   ├── MainActivity.java        # Super Base & 3D Game Space host
+│       │   ├── OverlayService.java      # In-game HUD, telemetry loop & state lifecycle
+│       │   ├── benchmark/               # SessionBenchmarkRecorder & 1080x640 PNG CardRenderer
+│       │   ├── gameprofile/             # SmartTuningAnalyzer & per-game profiles
+│       │   ├── intelligence/            # Read-only Anti-Cheat Risk Classifier
+│       │   ├── privilege/               # StateSnapshotEngine & crash-safe exit restorer
+│       │   ├── scene/                   # Scene-parity MediaTek tuner UI
+│       │   ├── telemetry/               # Room DB, SurfaceFlinger FPS monitor & Shizuku broker
+│       │   └── ui/                      # Compose screens (Settings, Battery, Match History, Setup) & Custom Views
+│       └── res/                         # App icons, strings, and FileProvider paths
+├── gradle/                              # Gradle 9.1.0 wrapper & daemon toolchain config
+├── LICENSE
+├── README.md
+├── RELEASE_NOTES.md
+└── SHA256SUMS.txt
+```
 
 ---
 
-## 🌟 Star this repo if you found it useful!
+## Build from Source
 
-[![GitHub stars](https://img.shields.io/github/stars/YOUR_USERNAME/lava-game-turbo-app?style=social)](https://github.com/YOUR_USERNAME/lava-game-turbo-app)
+### Prerequisites
+- **JDK 17** (bundled Android Studio JBR or Temurin 17)
+- **Android SDK 36**
+
+### Commands (Windows PowerShell / Linux / macOS)
+
+```powershell
+git clone https://github.com/MrRakib007rk/lava-game-turbo-ultra.git
+cd lava-game-turbo-ultra
+
+# Build both flavor Debug APKs
+.\gradlew assembleGithubFullDebug assemblePlayStoreDebug
+
+# Build R8-minified Release APKs (unsigned)
+.\gradlew assembleGithubFullRelease assemblePlayStoreRelease
+```
+
+---
+
+## License & Author
+
+- **Developer**: RK GamerXtec
+- **Organization**: Xtech Technologies
+- **Package**: `com.rk.lavadashboard`
+- **License**: Proprietary — All Rights Reserved. See [`LICENSE`](./LICENSE).

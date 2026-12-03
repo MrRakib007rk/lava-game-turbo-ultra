@@ -45,8 +45,9 @@ build/
 *.keystore
 *.jks
 
-# Test captures and logs
-tools/captures/
+# Test captures, local helper scripts, and internal workspace files
+tools/
+_inspect_win/
 *.png
 !app/src/**/*.png
 .kotlin/
@@ -55,6 +56,17 @@ tools/captures/
 *.tmp
 __jtest*.java
 _ui_dump.xml
+*.py
+*.cmd
+lava_fps_daemon.sh
+drive_sync_manifest.json
+00_START_HERE_GEMINI_PROJECT_DOSSIER.md
+AGENTS.md
+AUTO_SYNC_GUIDE.md
+DEVICE-QA.md
+GEMINI_PROJECT_CONTEXT_AND_PROGRESS.md
+SOC_GAMING_FEATURES_MEMORY.md
+game_turbo_ultra_master_blueprint_java.md
 LavaGamingDashboard_*.zip
 .artifacts/
 .gemini/
