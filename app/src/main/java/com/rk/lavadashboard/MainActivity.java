@@ -151,6 +151,8 @@ public class MainActivity extends Activity {
 
         if (!AppConfigStore.getBoolean(this, AppConfigStore.KEY_SETUP_COMPLETED, false)) {
             startActivity(new Intent(this, com.rk.lavadashboard.ui.SetupWizardActivity.class));
+        } else if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+            com.rk.lavadashboard.update.GitHubUpdateChecker.checkSilentlyOnLaunch(this);
         }
 
         ScrollView scroll = new ScrollView(this);

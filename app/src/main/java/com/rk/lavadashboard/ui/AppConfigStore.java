@@ -43,6 +43,8 @@ public final class AppConfigStore {
 
     // Configurable Update Endpoint (GitHub Releases JSON or custom endpoint)
     public static final String KEY_UPDATE_URL = "app_update_endpoint_url";
+    public static final String KEY_LAST_UPDATE_CHECK_MS = "app_last_update_check_ms";
+    public static final String KEY_SKIPPED_UPDATE_VERSION = "app_skipped_update_version";
 
     // First-Launch Setup Checklist
     public static final String KEY_SETUP_COMPLETED = "onboarding_setup_completed";
@@ -81,6 +83,21 @@ public final class AppConfigStore {
     public static void setInt(Context context, String key, int value) {
         if (context == null) return;
         prefs(context).edit().putInt(key, value).apply();
+    }
+
+    public static long getLong(Context context, String key, long defaultValue) {
+        if (context == null) return defaultValue;
+        try {
+            return prefs(context).getLong(key, defaultValue);
+        } catch (ClassCastException e) {
+            prefs(context).edit().remove(key).apply();
+            return defaultValue;
+        }
+    }
+
+    public static void setLong(Context context, String key, long value) {
+        if (context == null) return;
+        prefs(context).edit().putLong(key, value).apply();
     }
 
     public static String getString(Context context, String key, String defaultValue) {

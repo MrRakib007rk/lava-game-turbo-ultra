@@ -13,7 +13,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode 4
-        versionName '2.1'
+        versionName '2.1.0'
     }
 
     flavorDimensions "distribution"
@@ -22,11 +22,15 @@ android {
             dimension "distribution"
             buildConfigField "boolean", "ENABLE_SHIZUKU_TOOLS", "false"
             buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"PLAY_STORE\""
+            buildConfigField "boolean", "ENABLE_GITHUB_UPDATER", "false"
+            buildConfigField "String", "UPDATE_JSON_URL", "\"\""
         }
         githubFull {
             dimension "distribution"
             buildConfigField "boolean", "ENABLE_SHIZUKU_TOOLS", "true"
             buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"GITHUB_FULL\""
+            buildConfigField "boolean", "ENABLE_GITHUB_UPDATER", "true"
+            buildConfigField "String", "UPDATE_JSON_URL", "\"https://raw.githubusercontent.com/MrRakib007rk/lava-game-turbo-ultra/main/update.json\""
         }
     }
 

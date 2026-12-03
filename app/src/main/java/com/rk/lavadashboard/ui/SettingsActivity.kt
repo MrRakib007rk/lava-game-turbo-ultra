@@ -57,13 +57,10 @@ import com.rk.lavadashboard.LegalPolicyDialog
 import com.rk.lavadashboard.haptics.HapticEngine
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeMode
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.Executors
+import com.rk.lavadashboard.update.GitHubUpdateChecker
+import com.rk.lavadashboard.update.UpdateCheckResult
 
 class SettingsActivity : ComponentActivity() {
-
-    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,34 +79,26 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun checkForUpdates(onResult: (String) -> Unit) {
-        val endpoint = AppConfigStore.getString(this, AppConfigStore.KEY_UPDATE_URL, "").trim()
-        if (endpoint.isEmpty()) {
-            onResult("v2.1 (Build 4) installed. Configure a GitHub Releases JSON URL to enable OTA checks.")
-            return
-        }
-        ioExecutor.execute {
-            try {
-                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                    requestMethod = "GET"
+        if (!BuildConfig.ENABLE_GITHUB_UPDATER) return
+        GitHubUpdateChecker.checkForUpdate(this, true, object : GitHubUpdateChecker.Callback {
+            override fun onResult(result: UpdateCheckResult) {
+                when (result) {
+                    is UpdateCheckResult.UpToDate -> {
+                        onResult("Up to date: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    }
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        onResult("Update available: v${result.info.versionName} (${result.info.versionCode})")
+                        GitHubUpdateChecker.showUpdateDialog(this@SettingsActivity, result.info)
+                    }
+                    is UpdateCheckResult.Error -> {
+                        onResult("Update check failed: ${result.reason}")
+                    }
                 }
-                val code = conn.responseCode
-                conn.disconnect()
-                val msg = if (code in 200..299) {
-                    "Connected to release server (HTTP $code). Current: v2.1 (Build 4)."
-                } else {
-                    "Update check returned HTTP $code."
-                }
-                runOnUiThread { onResult(msg) }
-            } catch (e: Exception) {
-                runOnUiThread { onResult("Update check failed: ${e.message ?: "Network unavailable"}") }
             }
-        }
+        })
     }
 
     override fun onDestroy() {
-        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 }
@@ -574,7 +563,7 @@ private fun AboutPane(
     onCheckUpdates: ((String) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
-    var updateStatus by remember { mutableStateOf("Installed: Game Turbo Ultra v2.1 (Build 4) • SDK 36") }
+    var updateStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { SectionLabel("APPLICATION & DEVELOPER INFO", accentColor, fontFamily) }
@@ -583,29 +572,31 @@ private fun AboutPane(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Game Turbo Ultra (v2.1 • Build 4 • ${BuildConfig.DISTRIBUTION_CHANNEL})", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text("Game Turbo Ultra (v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE} • ${BuildConfig.DISTRIBUTION_CHANNEL})", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                 Text("Developer: RK GamerXtec  •  Organization: Xtech Technologies", color = accentColor, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = fontFamily)
                 Text("Engineered for MediaTek Dimensity 7300 (MT6878) • Zero-Gimmick, Ban-Safe Architecture.", color = textSecondary, fontSize = 11.sp, fontFamily = fontFamily)
             }
         }
 
-        item { SectionLabel("APP UPDATES", accentColor, fontFamily) }
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(updateStatus, color = textSecondary, fontSize = 11.5.sp, fontFamily = fontFamily)
-                Button(
-                    onClick = {
-                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
-                        updateStatus = "Checking for updates..."
-                        onCheckUpdates { msg -> updateStatus = msg }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                    shape = RoundedCornerShape(10.dp)
+        if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+            item { SectionLabel("APP UPDATES", accentColor, fontFamily) }
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("CHECK FOR APP UPDATES", color = Color(ThemeManager.getOnAccentTextColor(context)), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                    Text(updateStatus, color = textSecondary, fontSize = 11.5.sp, fontFamily = fontFamily)
+                    Button(
+                        onClick = {
+                            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                            updateStatus = "Checking..."
+                            onCheckUpdates { msg -> updateStatus = msg }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("CHECK FOR UPDATES", color = Color(ThemeManager.getOnAccentTextColor(context)), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                    }
                 }
             }
         }

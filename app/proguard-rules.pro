@@ -30,6 +30,7 @@
 -keep class com.rk.lavadashboard.intelligence.** { *; }
 -keep class com.rk.lavadashboard.privilege.** { *; }
 -keep class com.rk.lavadashboard.telemetry.privilege.** { *; }
+-keep class com.rk.lavadashboard.update.** { *; }
 -keep class com.rk.lavadashboard.ui.CrosshairPrefs { *; }
 -keep class com.rk.lavadashboard.ui.CrosshairConfig { *; }
 -keep class com.rk.lavadashboard.ui.AppConfigStore { *; }
