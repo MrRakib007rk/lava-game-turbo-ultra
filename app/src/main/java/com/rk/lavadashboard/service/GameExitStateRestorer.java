@@ -1,6 +1,5 @@
 package com.rk.lavadashboard.service;
 
-import android.app.NotificationManager;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,9 +8,10 @@ import android.util.Log;
 import android.widget.Toast;
 
 import com.rk.lavadashboard.PerformanceGovernor;
-import com.rk.lavadashboard.audio.EsportsAudioEngine;
 import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.display.GamingDpiManager.DensityState;
 import com.rk.lavadashboard.gameprofile.GameProfileCatalog;
+import com.rk.lavadashboard.privilege.StateSnapshotEngine;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 import com.rk.lavadashboard.ui.AppConfigStore;
 
@@ -21,9 +21,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Ban-safe, verified system state restorer on game exit.
- * Automatically restores native DPI, Network Shield, Power Governor, Brightness,
- * DND Shield, and Audio EQ when the user exits to home screen or launcher.
+ * Ends game sessions and restores session-owned display settings.
  */
 public class GameExitStateRestorer {
     private static final String TAG = "GameExitStateRestorer";
@@ -34,10 +32,20 @@ public class GameExitStateRestorer {
     // Pre-game snapshots
     private boolean isGameSessionActive = false;
     private String activeGamePackage = null;
-    private int initialBrightnessMode = Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
-    private boolean antiDimModifiedBrightness = false;
-    private int preGameDpi = GamingDpiManager.DEFAULT_DPI;
+    private Integer originalBrightnessMode;
+    private Integer appliedBrightnessMode;
+    private boolean originalAntiDimPreference;
+    private int originalGovernorMode;
+    private Integer appliedGovernorMode;
+    private final java.util.Map<String, RefreshRateChange> refreshRateChanges = new java.util.LinkedHashMap<>();
+    private record RefreshRateChange(String original, String applied) {}
+    private DensityState originalDensity;
+    private DensityState appliedDensity;
     private boolean audioAutoActivated = false;
+    private boolean netPolicyModified = false;
+    private boolean dndModified = false;
+    private boolean gameModeModified = false;
+    private Context sessionContext;
 
     // Debounce & False-Positive Guard
     private int consecutiveNonGameTicks = 0;
@@ -79,30 +87,118 @@ public class GameExitStateRestorer {
         }
 
         activeGamePackage = gamePkg;
+        sessionContext = context.getApplicationContext();
         isGameSessionActive = true;
         consecutiveNonGameTicks = 0;
-        audioAutoActivated = audioActivated;
-        antiDimModifiedBrightness = false;
-        preGameDpi = GamingDpiManager.getActiveDpi(context);
-
-        try {
-            initialBrightnessMode = Settings.System.getInt(
-                    context.getContentResolver(),
-                    Settings.System.SCREEN_BRIGHTNESS_MODE,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-            );
-        } catch (Throwable t) {
-            initialBrightnessMode = Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
-        }
-
-        Log.i(TAG, "Game session started for: " + gamePkg + " | initialBrightnessMode=" + initialBrightnessMode + ", preGameDpi=" + preGameDpi);
+        originalGovernorMode = PerformanceGovernor.currentMode;
+        appliedGovernorMode = null;
+        refreshRateChanges.clear();
+        originalBrightnessMode = null;
+        appliedBrightnessMode = null;
+        originalDensity = null;
+        appliedDensity = null;
+        netPolicyModified = false;
+        dndModified = false;
+        gameModeModified = false;
     }
 
-    /**
-     * Mark that Anti-Dim has modified the screen brightness mode during this game session.
-     */
-    public synchronized void markAntiDimModified() {
-        this.antiDimModifiedBrightness = true;
+    public synchronized void recordDensityChange(DensityState before, DensityState after) {
+        recordDensityChange(sessionContext, before, after);
+    }
+
+    public synchronized void recordDensityChange(Context context, DensityState before, DensityState after) {
+        if (!isGameSessionActive || before.equals(after)) return;
+        if (originalDensity == null || !before.equals(appliedDensity)) originalDensity = before;
+        appliedDensity = after;
+        Context ctx = context != null ? context : sessionContext;
+        if (ctx != null) {
+            StateSnapshotEngine.captureBeforeBoost(
+                    ctx,
+                    activeGamePackage != null ? activeGamePackage : "",
+                    true,
+                    false,
+                    false,
+                    false,
+                    false
+            );
+        }
+    }
+
+    public synchronized void recordNetPolicyChange(Context context, String pkg, boolean restricted) {
+        Context ctx = context != null ? context.getApplicationContext() : sessionContext;
+        if (ctx != null) sessionContext = ctx;
+        if (restricted) {
+            netPolicyModified = true;
+            if (ctx != null) {
+                String resolvedPkg = (pkg != null && !pkg.isEmpty()) ? pkg
+                        : (activeGamePackage != null ? activeGamePackage : "");
+                StateSnapshotEngine.captureBeforeBoost(ctx, resolvedPkg, false, false, false, true, false);
+            }
+        } else {
+            netPolicyModified = false;
+        }
+    }
+
+    public synchronized void recordDndChange(Context context, String pkg, boolean enabled) {
+        Context ctx = context != null ? context.getApplicationContext() : sessionContext;
+        if (ctx != null) sessionContext = ctx;
+        if (enabled) {
+            dndModified = true;
+            if (ctx != null) {
+                String resolvedPkg = (pkg != null && !pkg.isEmpty()) ? pkg
+                        : (activeGamePackage != null ? activeGamePackage : "");
+                StateSnapshotEngine.captureBeforeBoost(ctx, resolvedPkg, false, false, true, false, false);
+            }
+        } else {
+            dndModified = false;
+        }
+    }
+
+    public synchronized void recordGameModeChange(Context context, String pkg) {
+        Context ctx = context != null ? context.getApplicationContext() : sessionContext;
+        if (ctx != null) sessionContext = ctx;
+        gameModeModified = true;
+        if (ctx != null) {
+            String resolvedPkg = (pkg != null && !pkg.isEmpty()) ? pkg
+                    : (activeGamePackage != null ? activeGamePackage : "");
+            StateSnapshotEngine.captureBeforeBoost(ctx, resolvedPkg, false, false, false, false, true);
+        }
+    }
+
+    public synchronized boolean applyAntiDim(Context context, boolean enabled) {
+        if (!Settings.System.canWrite(context)) return false;
+        try {
+            int before = Settings.System.getInt(context.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE);
+            int target = enabled ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                    : originalBrightnessMode != null ? originalBrightnessMode
+                    : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
+            if (enabled && before != target) {
+                StateSnapshotEngine.captureBeforeBoost(
+                        context,
+                        activeGamePackage != null ? activeGamePackage : "",
+                        false,
+                        true,
+                        false,
+                        false,
+                        false
+                );
+            }
+            if (before != target && !Settings.System.putInt(context.getContentResolver(),
+                    Settings.System.SCREEN_BRIGHTNESS_MODE, target)) return false;
+            if (isGameSessionActive && before != target) {
+                if (originalBrightnessMode == null || !Integer.valueOf(before).equals(appliedBrightnessMode)) {
+                    originalBrightnessMode = before;
+                    originalAntiDimPreference = AppConfigStore.getBoolean(context,
+                            AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, true);
+                }
+                appliedBrightnessMode = target;
+            }
+            AppConfigStore.setBoolean(context, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, enabled);
+            return true;
+        } catch (Settings.SettingNotFoundException | SecurityException e) {
+            Log.w(TAG, "Could not change brightness mode", e);
+            return false;
+        }
     }
 
     public synchronized boolean isGameSessionActive() {
@@ -123,7 +219,7 @@ public class GameExitStateRestorer {
         }
 
         if (currentForegroundPkg == null || currentForegroundPkg.trim().isEmpty() || "None".equalsIgnoreCase(currentForegroundPkg.trim())) {
-            // Null, blank, or placeholder reading: ignore without incrementing debounce
+            consecutiveNonGameTicks = 0;
             return;
         }
 
@@ -167,7 +263,7 @@ public class GameExitStateRestorer {
      * Must be run on a background thread.
      */
     public synchronized void restoreSystemState(Context context, boolean forcedFromDestroy) {
-        if (!isGameSessionActive && !forcedFromDestroy) {
+        if (!isGameSessionActive) {
             return;
         }
 
@@ -176,100 +272,128 @@ public class GameExitStateRestorer {
 
         if (context == null) return;
 
+        // Hotspot / Tethering Safeguard: never leave restrict-background active on exit
+        if (netPolicyModified) {
+            PrivilegeManager pm = PrivilegeManager.getInstance(context);
+            if (pm.isElevated()) {
+                pm.executeShellCommand("cmd netpolicy set restrict-background false");
+            }
+            AppConfigStore.setBoolean(context, AppConfigStore.KEY_BG_NET_SHIELD, false);
+            netPolicyModified = false;
+        }
+
         // Master switch check
         boolean autoRestoreEnabled = AppConfigStore.getBoolean(context, AppConfigStore.KEY_AUTO_RESTORE_EXIT, true);
         if (!autoRestoreEnabled) {
             Log.d(TAG, "Auto-restore on exit is disabled by user preference (KEY_AUTO_RESTORE_EXIT=false).");
+            StateSnapshotEngine.markCleanExit(context);
             return;
         }
 
-        Log.i(TAG, "Executing verified system state restore on game exit...");
-        PrivilegeManager pm = PrivilegeManager.getInstance(context);
-
-        // 1. Network Shield: cmd netpolicy set restrict-background false
-        try {
-            AppConfigStore.setBoolean(context, AppConfigStore.KEY_BG_NET_SHIELD, false);
+        if (appliedGovernorMode != null && PerformanceGovernor.currentMode == appliedGovernorMode) {
+            PerformanceGovernor.saveModePreference(context, originalGovernorMode);
+        }
+        if (gameModeModified && activeGamePackage != null && !activeGamePackage.isEmpty()) {
+            PrivilegeManager pm = PrivilegeManager.getInstance(context);
             if (pm.isElevated()) {
-                pm.executeShellCommand("cmd netpolicy set restrict-background false");
+                pm.executeShellCommand("cmd game mode standard " + activeGamePackage);
             }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error restoring network shield", t);
+            gameModeModified = false;
         }
+        dndModified = false;
+        boolean powerRestored = restoreRefreshRates(context);
+        boolean displayRestored = restoreDisplaySettings(context);
+        StateSnapshotEngine.markCleanExit(context);
 
-        // 2. Power Mode: PerformanceGovernor.MODE_BALANCED & disable fixed performance mode
-        try {
-            PerformanceGovernor.setMode(context, PerformanceGovernor.MODE_BALANCED);
-            if (pm.isElevated()) {
-                pm.executeShellCommand("cmd power set-fixed-performance-mode-enabled false");
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error restoring power mode", t);
-        }
-
-        // 3. DPI: wm density reset ONLY if active DPI != DEFAULT_DPI (480)
-        try {
-            int currentDpi = GamingDpiManager.getActiveDpi(context);
-            if (currentDpi != GamingDpiManager.DEFAULT_DPI) {
-                if (pm.isElevated()) {
-                    pm.executeShellCommand("wm density reset");
-                }
-                context.getSharedPreferences(GamingDpiManager.PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit()
-                        .putInt(GamingDpiManager.KEY_SELECTED_DPI, GamingDpiManager.DEFAULT_DPI)
-                        .apply();
-                Log.i(TAG, "DPI restored from " + currentDpi + " to native " + GamingDpiManager.DEFAULT_DPI);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error restoring DPI", t);
-        }
-
-        // 4. Brightness: restore pre-game SCREEN_BRIGHTNESS_MODE ONLY if Anti-Dim modified it
-        try {
-            if (antiDimModifiedBrightness) {
-                if (Settings.System.canWrite(context)) {
-                    Settings.System.putInt(
-                            context.getContentResolver(),
-                            Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            initialBrightnessMode
-                    );
-                    Log.i(TAG, "Brightness mode restored to pre-game state: " + initialBrightnessMode);
-                }
-                AppConfigStore.setBoolean(context, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, false);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error restoring brightness mode", t);
-        }
-
-        // 5. DND Shield: restore notification interruption filter
-        try {
-            AppConfigStore.setBoolean(context, AppConfigStore.KEY_DND_SHIELD, false);
-            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null && nm.isNotificationPolicyAccessGranted()) {
-                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL);
-            }
-            if (pm.isElevated()) {
-                pm.executeShellCommand("cmd notification set_dnd off");
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error restoring DND", t);
-        }
-
-        // 6. Audio EQ: disable EQ if auto-activated
-        try {
-            EsportsAudioEngine audioEngine = EsportsAudioEngine.getInstance(context);
-            if (audioEngine.isAudioEnabled()) {
-                audioEngine.setAudioEnabled(false);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error restoring audio engine", t);
-        }
-
-        // 7. Single concise Toast feedback on mainHandler
+        // Single concise Toast feedback on mainHandler
         mainHandler.post(() -> {
             try {
-                Toast.makeText(context.getApplicationContext(), "Game session ended — system defaults restored", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context.getApplicationContext(), "Game session ended -- system defaults restored", Toast.LENGTH_SHORT).show();
             } catch (Throwable ignored) {}
         });
+    }
+
+    public synchronized boolean applySessionGovernorMode(Context context, int mode) {
+        if (!isGameSessionActive) return false;
+        if (appliedGovernorMode != null && PerformanceGovernor.currentMode != appliedGovernorMode) {
+            originalGovernorMode = PerformanceGovernor.currentMode;
+        }
+        PerformanceGovernor.saveModePreference(context, mode);
+        appliedGovernorMode = mode;
+        recordGameModeChange(context, activeGamePackage);
+        if (Settings.System.canWrite(context)) {
+            applyRefreshRate(context, "min_refresh_rate", mode == PerformanceGovernor.MODE_TURBO ? "120.0" : "60.0");
+            applyRefreshRate(context, "peak_refresh_rate", mode == PerformanceGovernor.MODE_ECO ? "60.0" : "120.0");
+        }
+        return true;
+    }
+
+    private void applyRefreshRate(Context context, String key, String target) {
+        var resolver = context.getContentResolver();
+        try {
+            String before = Settings.System.getString(resolver, key);
+            if (before == null || before.equals(target)) return;
+            RefreshRateChange prior = refreshRateChanges.get(key);
+            if (Settings.System.putString(resolver, key, target)
+                    && target.equals(Settings.System.getString(resolver, key))) {
+                String original = prior != null && before.equals(prior.applied()) ? prior.original() : before;
+                refreshRateChanges.put(key, new RefreshRateChange(original, target));
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not apply " + key, e);
+        }
+    }
+
+    private boolean restoreRefreshRates(Context context) {
+        var resolver = context.getContentResolver();
+        boolean restored = true;
+        for (var entry : refreshRateChanges.entrySet()) {
+            String key = entry.getKey();
+            RefreshRateChange change = entry.getValue();
+            try {
+                if (change.applied().equals(Settings.System.getString(resolver, key))
+                        && (!Settings.System.putString(resolver, key, change.original())
+                        || !change.original().equals(Settings.System.getString(resolver, key)))) {
+                    restored = false;
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Could not restore " + key, e);
+                restored = false;
+            }
+        }
+        return restored;
+    }
+
+    private boolean restoreDisplaySettings(Context context) {
+        boolean restored = true;
+        if (originalDensity != null) {
+            DensityState current = GamingDpiManager.readDensityState(context);
+            if (current == null || (current.equals(appliedDensity)
+                    && !GamingDpiManager.restoreDensity(context, originalDensity))) {
+                Log.w(TAG, "Could not restore the pre-game display density");
+                restored = false;
+            }
+        }
+        if (originalBrightnessMode != null) {
+            try {
+                int current = Settings.System.getInt(context.getContentResolver(),
+                        Settings.System.SCREEN_BRIGHTNESS_MODE);
+                if (Integer.valueOf(current).equals(appliedBrightnessMode)) {
+                    if (current == originalBrightnessMode || (Settings.System.canWrite(context)
+                            && Settings.System.putInt(context.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS_MODE, originalBrightnessMode))) {
+                        AppConfigStore.setBoolean(context, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK,
+                                originalAntiDimPreference);
+                    } else {
+                        restored = false;
+                    }
+                }
+            } catch (Settings.SettingNotFoundException | SecurityException e) {
+                Log.w(TAG, "Could not restore the pre-game brightness mode", e);
+                restored = false;
+            }
+        }
+        return restored;
     }
 
     /**

@@ -11,8 +11,10 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
+import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -20,6 +22,7 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -51,8 +54,10 @@ public class DualWingCockpitView extends FrameLayout {
         void onOpenSettings();
         void onCyclePerformanceMode();
         void onToggleCrosshair();
+        void onEditCrosshair();
         void onOpenAudioEq();
         void onOpenGamingDpi();
+        void onOpenThreadMonitor();
         void onToggleNotes();
         void onToggleBrowser();
         void onToggleDnd();
@@ -62,11 +67,16 @@ public class DualWingCockpitView extends FrameLayout {
         void onTriggerClutchSnap();
         void onToggleMuteCalls();
         void onTriggerRamClean();
+        void onToggleRenderScale();
+        void onToggleFpsSync();
+        void onToggleAutoRestore();
+        void onToggleMiniStats();
     }
 
     private final CockpitActionListener listener;
     private SlantedWingContainer leftWing;
     private SlantedWingContainer rightWing;
+    private FrameTimeSparklineView sparklineView;
     private TextView bottomTelemetryPill;
 
     private CockpitDiscGauge cpuGauge;
@@ -84,6 +94,11 @@ public class DualWingCockpitView extends FrameLayout {
     private TextView tileClutchSnap;
     private TextView tileMuteCalls;
     private TextView tileRamClean;
+    private TextView tileRenderScale;
+    private TextView tileFpsSync;
+    private TextView tileAutoRestore;
+    private TextView tileDndShield;
+    private TextView tileMiniStats;
 
     private SegmentedVerticalSlider brightnessSlider;
     private SegmentedVerticalSlider volumeSlider;
@@ -98,35 +113,56 @@ public class DualWingCockpitView extends FrameLayout {
         buildCockpitUi(context);
     }
 
-    private void buildCockpitUi(Context ctx) {
-        setBackgroundColor(Color.argb(65, 0, 0, 0));
+    private void triggerClose() {
+        Log.d("DualWingCockpit", "triggerClose invoked; listener=" + (listener != null));
+        Context ctx = getContext();
+        if (ctx != null && AppConfigStore.isHapticsEnabled(ctx)) {
+            HapticEngine.getInstance(ctx).tick();
+        }
+        if (listener != null) {
+            listener.onDismissRequested();
+        }
+    }
 
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (h > w) {
+            post(this::triggerClose);
+        }
+    }
+
+    private void buildCockpitUi(Context ctx) {
         // Center tap-to-dismiss backdrop
-        View dismissLayer = new View(ctx);
-        dismissLayer.setOnClickListener(v -> {
-            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).tick();
-            if (listener != null) listener.onDismissRequested();
-        });
-        addView(dismissLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        View centerDismissBackdrop = new View(ctx);
+        centerDismissBackdrop.setBackgroundColor(Color.parseColor("#88000000"));
+        centerDismissBackdrop.setClickable(true);
+        centerDismissBackdrop.setOnClickListener(v -> triggerClose());
+        addView(centerDismissBackdrop, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-        int wingW = Math.max(dp(170), Math.min(dp(300), (int) (screenW * 0.34f)));
+        int leftWingW = Math.max(dp(165), Math.min(dp(280), (int) (screenW * 0.31f)));
+        int rightWingW = Math.max(dp(170), Math.min(dp(295), (int) (screenW * 0.33f)));
+
+        int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusBarH = (resId > 0) ? ctx.getResources().getDimensionPixelSize(resId) : dp(28);
+        int topPadding = statusBarH + dp(8);
 
         // =====================================================================
         // LEFT WING (Performance + CPU Gauge + Brightness + Plugins)
         // =====================================================================
         leftWing = new SlantedWingContainer(ctx, true);
         leftWing.setOrientation(LinearLayout.VERTICAL);
-        leftWing.setPadding(dp(12), dp(10), dp(22), dp(10));
+        leftWing.setPadding(dp(12), topPadding, dp(22), dp(10));
         leftWing.setClickable(true); // Prevent clicks from passing to dismissLayer
 
         // Top Mini Utility Row
         LinearLayout leftTopBar = new LinearLayout(ctx);
         leftTopBar.setOrientation(LinearLayout.HORIZONTAL);
         leftTopBar.setGravity(Gravity.CENTER_VERTICAL);
-        leftTopBar.addView(buildCircleIconBtn(ctx, "⌂", () -> { if (listener != null) listener.onOpenHome(); }), circleBtnLp(ctx, 6));
-        leftTopBar.addView(buildCircleIconBtn(ctx, "◈", () -> { if (listener != null) listener.onOpenPlugins(); }), circleBtnLp(ctx, 6));
-        leftTopBar.addView(buildCircleIconBtn(ctx, "⚙", () -> { if (listener != null) listener.onOpenSettings(); }), circleBtnLp(ctx, 0));
+        leftTopBar.addView(buildCircleIconBtn(ctx, "H", () -> { if (listener != null) listener.onOpenHome(); }), circleBtnLp(ctx, 6));
+        leftTopBar.addView(buildCircleIconBtn(ctx, "P", () -> { if (listener != null) listener.onOpenPlugins(); }), circleBtnLp(ctx, 6));
+        leftTopBar.addView(buildCircleIconBtn(ctx, "S", () -> { if (listener != null) listener.onOpenSettings(); }), circleBtnLp(ctx, 0));
         leftWing.addView(leftTopBar);
 
         // Middle Split: Plugin Cards (Left) + CPU Disc Gauge & Brightness Slider (Right inner edge)
@@ -142,6 +178,11 @@ public class DualWingCockpitView extends FrameLayout {
         pluginsCol.setGravity(Gravity.CENTER_VERTICAL);
 
         tileCrosshair = buildPluginTile(ctx, "⊕ Crosshair", () -> { if (listener != null) listener.onToggleCrosshair(); });
+        tileCrosshair.setOnLongClickListener(v -> {
+            if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
+            if (listener != null) listener.onEditCrosshair();
+            return true;
+        });
         tileAudioEq = buildPluginTile(ctx, "ılı Audio EQ", () -> { if (listener != null) listener.onOpenAudioEq(); });
         tileDpi = buildPluginTile(ctx, "▣ Gaming DPI", () -> { if (listener != null) listener.onOpenGamingDpi(); });
 
@@ -165,29 +206,44 @@ public class DualWingCockpitView extends FrameLayout {
         pmLp.bottomMargin = dp(6);
         leftInnerCol.addView(btnPerfMode, pmLp);
 
-        brightnessSlider = new SegmentedVerticalSlider(ctx, "☀", readCurrentBrightnessNorm(ctx), norm -> applyBrightness(ctx, norm));
+        brightnessSlider = new SegmentedVerticalSlider(ctx, "BRT", readCurrentBrightnessNorm(ctx), norm -> applyBrightness(ctx, norm));
         leftInnerCol.addView(brightnessSlider, new LinearLayout.LayoutParams(dp(34), 0, 1f));
 
         leftBody.addView(leftInnerCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.48f));
         leftWing.addView(leftBody, leftBodyLp);
 
-        addView(leftWing, new LayoutParams(wingW, LayoutParams.MATCH_PARENT, Gravity.START));
+        addView(leftWing, new LayoutParams(leftWingW, LayoutParams.MATCH_PARENT, Gravity.START));
 
         // =====================================================================
         // RIGHT WING (Floating Apps + FPS Gauge + Volume + 2-Col Quick Toggles)
         // =====================================================================
         rightWing = new SlantedWingContainer(ctx, false);
         rightWing.setOrientation(LinearLayout.VERTICAL);
-        rightWing.setPadding(dp(22), dp(10), dp(12), dp(10));
+        rightWing.setPadding(dp(22), topPadding, dp(12), dp(10));
         rightWing.setClickable(true);
 
         // Top Floating Apps + Collapse Row
         LinearLayout rightTopBar = new LinearLayout(ctx);
         rightTopBar.setOrientation(LinearLayout.HORIZONTAL);
         rightTopBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        rightTopBar.addView(buildCircleIconBtn(ctx, "✎", () -> { if (listener != null) listener.onToggleNotes(); }), circleBtnLp(ctx, 6));
-        rightTopBar.addView(buildCircleIconBtn(ctx, "🌐", () -> { if (listener != null) listener.onToggleBrowser(); }), circleBtnLp(ctx, 6));
-        rightTopBar.addView(buildCircleIconBtn(ctx, "✕", () -> { if (listener != null) listener.onDismissRequested(); }), circleBtnLp(ctx, 0));
+        rightTopBar.addView(buildCircleIconBtn(ctx, "N", () -> { if (listener != null) listener.onToggleNotes(); }), circleBtnLp(ctx, 6));
+        rightTopBar.addView(buildCircleIconBtn(ctx, "W", () -> { if (listener != null) listener.onToggleBrowser(); }), circleBtnLp(ctx, 6));
+        TextView btnClose = new TextView(ctx);
+        btnClose.setText("✕");
+        btnClose.setTextSize(16f);
+        btnClose.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+        btnClose.setTextColor(ThemeManager.getTextPrimary(ctx));
+        btnClose.setGravity(Gravity.CENTER);
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setShape(GradientDrawable.OVAL);
+        closeBg.setColor(ThemeManager.getCardBackgroundColor(ctx));
+        closeBg.setStroke(dp(1.5f), ThemeManager.getAccentColor(ctx));
+        btnClose.setBackground(closeBg);
+        btnClose.setClickable(true);
+        btnClose.setFocusable(true);
+        btnClose.setOnClickListener(v -> triggerClose());
+        btnClose.bringToFront();
+        rightTopBar.addView(btnClose, new LinearLayout.LayoutParams(dp(44), dp(44)));
         rightWing.addView(rightTopBar);
 
         // Middle Split: FPS Gauge & Volume Slider (Left inner edge) + 2-Col Quick Toggle Grid (Right)
@@ -212,44 +268,76 @@ public class DualWingCockpitView extends FrameLayout {
         dndLp.bottomMargin = dp(6);
         rightInnerCol.addView(btnDndMode, dndLp);
 
-        volumeSlider = new SegmentedVerticalSlider(ctx, "♪", readCurrentVolumeNorm(ctx), norm -> applyVolume(ctx, norm));
+        volumeSlider = new SegmentedVerticalSlider(ctx, "VOL", readCurrentVolumeNorm(ctx), norm -> applyVolume(ctx, norm));
         rightInnerCol.addView(volumeSlider, new LinearLayout.LayoutParams(dp(34), 0, 1f));
 
         rightBody.addView(rightInnerCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.44f));
 
-        // 2-Column Quick Toggle Grid (6 Verified Real Controls)
+        // 2-Column Quick Toggle Grid (10 Full-Feature Controls in ScrollView)
+        ScrollView gridScrollView = new ScrollView(ctx);
+        gridScrollView.setVerticalScrollBarEnabled(false);
+        gridScrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
         LinearLayout gridCol = new LinearLayout(ctx);
         gridCol.setOrientation(LinearLayout.VERTICAL);
-        gridCol.setGravity(Gravity.CENTER_VERTICAL);
+        gridCol.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        tileNetShield = buildGridToggle(ctx, "⇅\nNet Shield", () -> { if (listener != null) listener.onToggleNetShield(); });
-        tileAntiDim = buildGridToggle(ctx, "☀\nAnti-Dim", () -> { if (listener != null) listener.onToggleAntiDim(); });
-        tileTouchLock = buildGridToggle(ctx, "🔒\nTouch Lock", () -> { if (listener != null) listener.onToggleTouchLock(); });
-        tileClutchSnap = buildGridToggle(ctx, "📷\nClutch Snap", () -> { if (listener != null) listener.onTriggerClutchSnap(); });
-        tileMuteCalls = buildGridToggle(ctx, "✆\nMute Calls", () -> { if (listener != null) listener.onToggleMuteCalls(); });
-        tileRamClean = buildGridToggle(ctx, "🧹\nRAM Clean", () -> { if (listener != null) listener.onTriggerRamClean(); });
+        tileNetShield = buildGridToggle(ctx, "NET\nShield", () -> { if (listener != null) listener.onToggleNetShield(); });
+        tileAntiDim = buildGridToggle(ctx, "DIM\nAnti-Dim", () -> { if (listener != null) listener.onToggleAntiDim(); });
+        tileTouchLock = buildGridToggle(ctx, "LOCK\nTouch", () -> { if (listener != null) listener.onToggleTouchLock(); });
+        tileClutchSnap = buildGridToggle(ctx, "SNAP\nCapture", () -> { if (listener != null) listener.onTriggerClutchSnap(); });
+        tileMuteCalls = buildGridToggle(ctx, "CALL\nSilence", () -> { if (listener != null) listener.onToggleMuteCalls(); });
+        tileRamClean = buildGridToggle(ctx, "RAM\nClean", () -> { if (listener != null) listener.onTriggerRamClean(); });
+        tileRenderScale = buildGridToggle(ctx, "RES\nScale", () -> { if (listener != null) listener.onToggleRenderScale(); });
+        tileFpsSync = buildGridToggle(ctx, "FPS\nSync", () -> { if (listener != null) listener.onToggleFpsSync(); });
+        tileAutoRestore = buildGridToggle(ctx, "EXIT\nRestore", () -> { if (listener != null) listener.onToggleAutoRestore(); });
+        tileDndShield = buildGridToggle(ctx, "DND\nShield", () -> { if (listener != null) listener.onToggleDnd(); });
+        tileMiniStats = buildGridToggle(ctx, "HUD\nMini Stats", () -> { if (listener != null) listener.onToggleMiniStats(); });
+        TextView miniStatsSpacer = new TextView(ctx);
+        miniStatsSpacer.setVisibility(INVISIBLE);
 
         gridCol.addView(buildToggleRow(ctx, tileNetShield, tileAntiDim), tileLp(ctx, 6));
         gridCol.addView(buildToggleRow(ctx, tileTouchLock, tileClutchSnap), tileLp(ctx, 6));
-        gridCol.addView(buildToggleRow(ctx, tileMuteCalls, tileRamClean), tileLp(ctx, 0));
+        gridCol.addView(buildToggleRow(ctx, tileMuteCalls, tileRamClean), tileLp(ctx, 6));
+        gridCol.addView(buildToggleRow(ctx, tileRenderScale, tileFpsSync), tileLp(ctx, 6));
+        gridCol.addView(buildToggleRow(ctx, tileAutoRestore, tileDndShield), tileLp(ctx, 6));
+        gridCol.addView(buildToggleRow(ctx, tileMiniStats, miniStatsSpacer), tileLp(ctx, 0));
 
-        rightBody.addView(gridCol, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.56f));
+        gridScrollView.addView(gridCol, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rightBody.addView(gridScrollView, new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.56f));
         rightWing.addView(rightBody, rightBodyLp);
 
-        addView(rightWing, new LayoutParams(wingW, LayoutParams.MATCH_PARENT, Gravity.END));
+        addView(rightWing, new LayoutParams(rightWingW, LayoutParams.MATCH_PARENT, Gravity.END));
 
         // =====================================================================
-        // BOTTOM CENTER TELEMETRY CAPSULE
+        // BOTTOM CENTER SPARKLINE + TELEMETRY CAPSULE (Non-Blocking Stack)
         // =====================================================================
+        LinearLayout bottomCenterStack = new LinearLayout(ctx);
+        bottomCenterStack.setOrientation(LinearLayout.VERTICAL);
+        bottomCenterStack.setGravity(Gravity.CENTER_HORIZONTAL);
+        bottomCenterStack.setClickable(false);
+        bottomCenterStack.setFocusable(false);
+
+        sparklineView = new FrameTimeSparklineView(ctx);
+        sparklineView.setClickable(false);
+        sparklineView.setFocusable(false);
+        sparklineView.setAccentColor(ThemeManager.getAccentColor(ctx));
+        LinearLayout.LayoutParams sparkLp = new LinearLayout.LayoutParams(dp(180), dp(38));
+        sparkLp.bottomMargin = dp(6);
+        bottomCenterStack.addView(sparklineView, sparkLp);
+
         bottomTelemetryPill = new TextView(ctx);
-        bottomTelemetryPill.setText("LAVA TURBO  •  --:--  •  --%  •  --°C  •  0 KB/s");
+        bottomTelemetryPill.setClickable(false);
+        bottomTelemetryPill.setFocusable(false);
+        bottomTelemetryPill.setText("120Hz  •  RAM --  •  TEMP --°C");
         bottomTelemetryPill.setTextSize(10f);
         bottomTelemetryPill.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
-        bottomTelemetryPill.setTextColor(ThemeManager.getTextPrimary(ctx));
+        bottomTelemetryPill.setTextColor(ThemeManager.isCarbonFibreTheme(ctx)
+                ? ThemeManager.getTextSecondary(ctx) : ThemeManager.getTextPrimary(ctx));
         bottomTelemetryPill.setPadding(dp(14), dp(5), dp(14), dp(5));
-        bottomTelemetryPill.setSingleLine(true);
-        bottomTelemetryPill.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        bottomTelemetryPill.setMaxWidth((int) (screenW * 0.56f));
+        bottomTelemetryPill.setGravity(Gravity.CENTER);
+        bottomTelemetryPill.setMaxWidth((int) (screenW * 0.66f));
+        bottomTelemetryPill.setMaxLines(4);
 
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setColor(Color.argb(215,
@@ -260,37 +348,204 @@ public class DualWingCockpitView extends FrameLayout {
         pillBg.setStroke(dp(1), ThemeManager.getAccentColor(ctx));
         bottomTelemetryPill.setBackground(pillBg);
 
+        bottomCenterStack.addView(bottomTelemetryPill,
+                new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
         LayoutParams pillLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         pillLp.bottomMargin = dp(10);
-        addView(bottomTelemetryPill, pillLp);
+        addView(bottomCenterStack, pillLp);
+    }
+
+    private boolean isShizukuAvailable = true;
+    private int currentRenderScalePct = 0;
+    private int currentFpsCap = 0;
+
+    public void setShizukuAvailable(boolean available) {
+        this.isShizukuAvailable = available;
+        if (sparklineView != null) {
+            sparklineView.setShizukuAvailable(available);
+        }
+        updateShizukuTiles();
+    }
+
+    public void updateTuningLabels(int renderScalePct, int fpsCap) {
+        this.currentRenderScalePct = renderScalePct;
+        this.currentFpsCap = fpsCap;
+        updateShizukuTiles();
+    }
+
+    private void updateShizukuTiles() {
+        String renderLabel = (currentRenderScalePct > 0 && currentRenderScalePct < 100)
+                ? ("RES\n" + currentRenderScalePct + "%")
+                : "RES\nScale";
+        String fpsLabel = currentFpsCap > 0
+                ? ("FPS\n" + currentFpsCap + " FPS")
+                : "FPS\nSync";
+
+        if (!isShizukuAvailable) {
+            if (tileNetShield != null) {
+                tileNetShield.setAlpha(0.55f);
+                tileNetShield.setText("NET\nShield (SHIZUKU)");
+            }
+            if (tileClutchSnap != null) {
+                tileClutchSnap.setAlpha(0.55f);
+                tileClutchSnap.setText("SNAP\nCapture (SHIZUKU)");
+            }
+            if (tileRenderScale != null) {
+                tileRenderScale.setAlpha(0.55f);
+                tileRenderScale.setText("RES\nScale (SHIZUKU)");
+            }
+            if (tileFpsSync != null) {
+                tileFpsSync.setAlpha(0.55f);
+                tileFpsSync.setText("FPS\nSync (SHIZUKU)");
+            }
+            if (tileDpi != null) {
+                tileDpi.setAlpha(0.55f);
+                tileDpi.setText("Gaming DPI (SHIZUKU)");
+            }
+            if (fpsGauge != null) {
+                fpsGauge.setValueText("--");
+                fpsGauge.setLabelText("FPS (NEEDS SHIZUKU)");
+            }
+        } else {
+            if (tileNetShield != null) {
+                tileNetShield.setAlpha(1.0f);
+                tileNetShield.setText("NET\nShield");
+            }
+            if (tileClutchSnap != null) {
+                tileClutchSnap.setAlpha(1.0f);
+                tileClutchSnap.setText("SNAP\nCapture");
+            }
+            if (tileRenderScale != null) {
+                tileRenderScale.setAlpha(1.0f);
+                tileRenderScale.setText(renderLabel);
+            }
+            if (tileFpsSync != null) {
+                tileFpsSync.setAlpha(1.0f);
+                tileFpsSync.setText(fpsLabel);
+            }
+            if (tileDpi != null) {
+                tileDpi.setAlpha(1.0f);
+                tileDpi.setText("DPI\nGaming DPI");
+            }
+            if (fpsGauge != null) {
+                fpsGauge.setLabelText("GAME FPS");
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
     // Live Telemetry & Toggle State Updates (Called from OverlayService)
     // -------------------------------------------------------------------------
 
-    public void updateTelemetry(String cpuGhzText, int fpsValue, int batteryPct, float tempC, String netSpeedText, String perfModeLabel) {
-        if (cpuGauge != null) cpuGauge.setValueText(cpuGhzText);
-        if (fpsGauge != null) fpsGauge.setValueText(fpsValue > 0 ? (fpsValue + " FPS") : "--");
-        if (btnPerfMode != null && perfModeLabel != null) btnPerfMode.setText(perfModeLabel);
-        if (bottomTelemetryPill != null) {
-            String timeStr = clockFmt.format(new Date());
-            String line = String.format(Locale.US, "LAVA TURBO  •  %s  •  %d%%  •  %.1f°C  •  %s",
-                    timeStr, batteryPct, tempC, netSpeedText != null ? netSpeedText : "0 KB/s");
-            bottomTelemetryPill.setText(line);
+    public void updateFps(int fpsValue) {
+        if (fpsGauge != null) {
+            fpsGauge.setValueText(isShizukuAvailable ? (fpsValue > 0 ? (fpsValue + " FPS") : "--") : "--");
+        }
+        if (sparklineView != null) {
+            sparklineView.setShizukuAvailable(isShizukuAvailable);
+            if (isShizukuAvailable && fpsValue > 0) {
+                sparklineView.pushFpsSample(fpsValue);
+            }
         }
     }
 
-    public void updateToggleStates(boolean crosshair, boolean eqOn, boolean dndOn, boolean netShield, boolean antiDim, boolean touchLock, boolean muteCalls) {
+    public void updateTelemetry(String cpuGhzText, String cpuUsage, String ramUsage,
+                                String gpuUsage, String gpuClock, float cpuTempC, float gpuTempC,
+                                int fpsValue, int displayHz, int batteryPct,
+                                float tempC, String netSpeedText, String perfModeLabel) {
+        updateTelemetry(cpuGhzText, cpuUsage, ramUsage, gpuUsage, gpuClock, cpuTempC, gpuTempC,
+                fpsValue, displayHz, batteryPct, tempC, netSpeedText, perfModeLabel, "STD");
+    }
+
+    public void updateTelemetry(String cpuGhzText, String cpuUsage, String ramUsage,
+                                String gpuUsage, String gpuClock, float cpuTempC, float gpuTempC,
+                                int fpsValue, int displayHz, int batteryPct,
+                                float tempC, String netSpeedText, String perfModeLabel,
+                                String adpfLabel) {
+        updateTelemetry(cpuGhzText, cpuUsage, ramUsage, gpuUsage, gpuClock, cpuTempC, gpuTempC,
+                fpsValue, displayHz, batteryPct, tempC, netSpeedText, perfModeLabel, adpfLabel, -1f, -1f);
+    }
+
+    public void updateTelemetry(String cpuGhzText, String cpuUsage, String ramUsage,
+                                String gpuUsage, String gpuClock, float cpuTempC, float gpuTempC,
+                                int fpsValue, int displayHz, int batteryPct,
+                                float tempC, String netSpeedText, String perfModeLabel,
+                                String adpfLabel, float bigGhz, float littleGhz) {
+        if (cpuGauge != null) {
+            String primaryCpu = bigGhz > 0f
+                    ? String.format(Locale.US, "%.2f GHz", bigGhz)
+                    : (cpuGhzText != null ? cpuGhzText : "-- GHz");
+            cpuGauge.setValueText(primaryCpu);
+            cpuGauge.setLabelText(littleGhz > 0f
+                    ? String.format(Locale.US, "A78/A55 %.1fG", littleGhz)
+                    : "CPU");
+        }
+        if (fpsGauge != null) {
+            fpsGauge.setValueText(isShizukuAvailable ? (fpsValue > 0 ? (fpsValue + " FPS") : "--") : "--");
+        }
+        if (sparklineView != null) {
+            sparklineView.setShizukuAvailable(isShizukuAvailable);
+            if (isShizukuAvailable && fpsValue > 0) {
+                sparklineView.pushFpsSample(fpsValue);
+            }
+        }
+        if (btnPerfMode != null && perfModeLabel != null) btnPerfMode.setText(perfModeLabel);
+        if (bottomTelemetryPill != null) {
+            String netStr = netSpeedText != null ? netSpeedText : "0 KB/s";
+            int hz = displayHz > 0 ? displayHz : 120;
+            String adpfStr = (adpfLabel != null && !adpfLabel.isEmpty()) ? adpfLabel : "STD";
+            StringBuilder sb = new StringBuilder();
+            sb.append("RAM ").append(ramUsage != null ? ramUsage : "--").append("  •  ")
+              .append(hz).append("Hz  •  ")
+              .append(String.format(Locale.US, "BAT %.1f°C", tempC)).append("  •  ")
+              .append("ADPF ").append(adpfStr).append("  •  ")
+              .append(netStr);
+
+            Context ctx = getContext();
+            boolean isRoot = com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.getInstance(ctx).getCurrentMode()
+                    == com.rk.lavadashboard.telemetry.privilege.PrivilegeMode.ROOT
+                    && AppConfigStore.isRootFeaturesEnabled(ctx);
+            if (isRoot && gpuUsage != null && !"--".equals(gpuUsage) && !"N/A".equals(gpuUsage)) {
+                sb.append("\nGPU ").append(gpuUsage);
+                if (Float.isFinite(gpuTempC) && gpuTempC > 0f) {
+                    sb.append(" • ").append(String.format(Locale.US, "%.1f°C", gpuTempC));
+                }
+            }
+
+            bottomTelemetryPill.setText(sb.toString());
+        }
+    }
+
+    private static String formatTemperature(float celsius) {
+        return Float.isFinite(celsius) && celsius > 0
+                ? String.format(Locale.US, "%.1f \u00B0C", celsius) : "--";
+    }
+
+    public void updateToggleStates(boolean crosshair, boolean eqOn, boolean dndOn,
+                                   boolean netShield, boolean antiDim, boolean touchLock,
+                                   boolean muteCalls, boolean renderScale, boolean fpsSync,
+                                   boolean autoRestore, boolean miniStats) {
         styleTile(tileCrosshair, crosshair);
         styleTile(tileAudioEq, eqOn);
         styleTile(tileNetShield, netShield);
         styleTile(tileAntiDim, antiDim);
         styleTile(tileTouchLock, touchLock);
         styleTile(tileMuteCalls, muteCalls);
+        styleTile(tileRenderScale, renderScale);
+        styleTile(tileFpsSync, fpsSync);
+        styleTile(tileAutoRestore, autoRestore);
+        styleTile(tileDndShield, dndOn);
+        styleTile(tileMiniStats, miniStats);
         if (btnDndMode != null) {
             btnDndMode.setText(dndOn ? "DND: ON" : "NOTIFY: STD");
+        }
+        if (!isShizukuAvailable) {
+            styleTile(tileNetShield, false);
+            styleTile(tileRenderScale, false);
+            styleTile(tileFpsSync, false);
+            updateShizukuTiles();
         }
     }
 
@@ -351,6 +606,9 @@ public class DualWingCockpitView extends FrameLayout {
             fpsGauge.setRgbHue(rgbHue);
             brightnessSlider.setRgbHue(rgbHue);
             volumeSlider.setRgbHue(rgbHue);
+            if (sparklineView != null) {
+                sparklineView.setAccentColor(ThemeManager.getRgbSpectrumColor(rgbHue));
+            }
         });
         rgbAnimator.start();
     }
@@ -470,6 +728,8 @@ public class DualWingCockpitView extends FrameLayout {
         tv.setTextColor(ThemeManager.getTextPrimary(ctx));
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+        tv.setMaxLines(2);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
         styleTile(tv, false);
         tv.setOnClickListener(v -> {
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
@@ -523,10 +783,23 @@ public class DualWingCockpitView extends FrameLayout {
         int border = ThemeManager.getCardBorderColor(ctx);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
-        bg.setColor(active ? Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent)) : cardBg);
-        bg.setStroke(dp(active ? 1.5f : 1f), active ? accent : border);
+        if (active) {
+            bg.setColor(Color.argb(115, Color.red(accent), Color.green(accent), Color.blue(accent)));
+            bg.setStroke(dp(2), accent);
+            tv.setTextColor(Color.WHITE);
+            tv.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+            tv.setElevation(dp(6));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                tv.setOutlineSpotShadowColor(accent);
+            }
+        } else {
+            bg.setColor(cardBg);
+            bg.setStroke(dp(1), border);
+            tv.setTextColor(ThemeManager.getTextSecondary(ctx));
+            tv.setTypeface(ThemeManager.getTypeface(ctx, Typeface.NORMAL));
+            tv.setElevation(0f);
+        }
         tv.setBackground(bg);
-        tv.setTextColor(active ? accent : ThemeManager.getTextPrimary(ctx));
     }
 
     private int dp(float value) {
@@ -598,7 +871,7 @@ public class DualWingCockpitView extends FrameLayout {
     // Custom 3D-Style Glowing Disc Telemetry Gauge (CPU GHz / Live FPS)
     // =========================================================================
     private static final class CockpitDiscGauge extends View {
-        private final String label;
+        private String label;
         private String valueText;
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -626,6 +899,11 @@ public class DualWingCockpitView extends FrameLayout {
 
         void setValueText(String text) {
             this.valueText = text != null ? text : "--";
+            invalidate();
+        }
+
+        void setLabelText(String text) {
+            this.label = text != null ? text : "";
             invalidate();
         }
 
@@ -658,11 +936,16 @@ public class DualWingCockpitView extends FrameLayout {
             ringPaint.setAlpha(120);
             canvas.drawOval(cx - rx * 0.55f, discCy - ry * 0.50f, cx + rx * 0.55f, discCy + ry * 0.50f, ringPaint);
 
-            valuePaint.setColor(ThemeManager.getTextPrimary(ctx));
+            valuePaint.setColor(ThemeManager.isCarbonFibreTheme(ctx)
+                    ? ThemeManager.getTextSecondary(ctx) : ThemeManager.getTextPrimary(ctx));
             canvas.drawText(valueText, cx, h * 0.36f, valuePaint);
 
             labelPaint.setColor(accent);
-            canvas.drawText(label, cx, h * 0.94f, labelPaint);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            String drawnLabel = TextUtils.ellipsize(
+                    label, new android.text.TextPaint(labelPaint),
+                    Math.max(1f, w - 4f * d), TextUtils.TruncateAt.END).toString();
+            canvas.drawText(drawnLabel, cx, h * 0.94f, labelPaint);
         }
     }
 

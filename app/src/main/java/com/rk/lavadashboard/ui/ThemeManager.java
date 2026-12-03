@@ -27,7 +27,7 @@ import androidx.dynamicanimation.animation.SpringForce;
 import com.rk.lavadashboard.haptics.HapticEngine;
 
 /**
- * Unified 4-Theme, Live RGB Spectrum, and Typography Engine for Game Turbo Ultra.
+ * Unified theme, Live RGB Spectrum, and Typography Engine for Game Turbo Ultra.
  * Supported Themes:
  *  - THEME_ESPORTS_RED  (0): Obsidian carbon + high-contrast esports crimson
  *  - THEME_SYSTEM_LIGHT (1): Clean daylight surface + cobalt accent
@@ -46,6 +46,11 @@ public final class ThemeManager {
     public static final int THEME_SYSTEM_LIGHT = 1;
     public static final int THEME_SYSTEM_DARK = 2;
     public static final int THEME_RGB = 3;
+    public static final int THEME_CARBON_FIBRE = 7;
+
+    public static final int CARBON_ACCENT = 0xFFFF4D5D;
+    private static final int CARBON_TEXT = 0xFFFF9AA4;
+    private static final int CARBON_ON_ACCENT = 0xFF280509;
 
     // Built-In Android Typography Constants
     public static final int FONT_SYSTEM = 0;
@@ -68,7 +73,8 @@ public final class ThemeManager {
         if (context == null) return THEME_ESPORTS_RED;
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int saved = prefs.getInt(KEY_THEME_MODE, THEME_ESPORTS_RED);
-        // Migrate any legacy 7-theme indices cleanly into the 4-theme model
+        if (saved == THEME_CARBON_FIBRE) return saved;
+        // Preserve the legacy theme mapping.
         if (saved < 0 || saved > THEME_RGB) {
             if (saved == 5) return THEME_RGB;
             return THEME_ESPORTS_RED;
@@ -77,7 +83,8 @@ public final class ThemeManager {
     }
 
     public static void setActiveTheme(Context context, int themeMode) {
-        int clamped = (themeMode >= THEME_ESPORTS_RED && themeMode <= THEME_RGB)
+        int clamped = (themeMode == THEME_CARBON_FIBRE
+                || (themeMode >= THEME_ESPORTS_RED && themeMode <= THEME_RGB))
                 ? themeMode : THEME_ESPORTS_RED;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
@@ -93,11 +100,16 @@ public final class ThemeManager {
         return getActiveTheme(context) == THEME_RGB;
     }
 
+    public static boolean isCarbonFibreTheme(Context context) {
+        return getActiveTheme(context) == THEME_CARBON_FIBRE;
+    }
+
     public static String getThemeName(int themeMode) {
         switch (themeMode) {
             case THEME_SYSTEM_LIGHT: return "System Light";
             case THEME_SYSTEM_DARK:  return "System Dark";
             case THEME_RGB:          return "RGB Spectrum";
+            case THEME_CARBON_FIBRE: return "Carbon Fibre";
             case THEME_ESPORTS_RED:
             default:                 return "Esports Red";
         }
@@ -107,7 +119,8 @@ public final class ThemeManager {
         switch (themeMode) {
             case THEME_SYSTEM_LIGHT: return "Crisp daylight surfaces & high contrast";
             case THEME_SYSTEM_DARK:  return "Native dark slate with Material You accent";
-            case THEME_RGB:          return "AMOLED black with live cycling multicolor motion";
+            case THEME_RGB:          return "AMOLED black with live cycling RGB";
+            case THEME_CARBON_FIBRE: return "Dark graphite surfaces with red typography";
             case THEME_ESPORTS_RED:
             default:                 return "Signature carbon obsidian & crimson flame";
         }
@@ -134,11 +147,11 @@ public final class ThemeManager {
 
     public static String getFontName(int fontMode) {
         switch (fontMode) {
-            case FONT_CONDENSED: return "Esports Condensed";
-            case FONT_MONO:      return "Tech Monospace";
-            case FONT_SERIF:     return "Classic Serif";
+            case FONT_CONDENSED: return "Condensed";
+            case FONT_MONO:      return "Monospace";
+            case FONT_SERIF:     return "Serif";
             case FONT_SYSTEM:
-            default:             return "System Default";
+            default:             return "System";
         }
     }
 
@@ -209,6 +222,7 @@ public final class ThemeManager {
             case THEME_SYSTEM_LIGHT: return 0xFFF2F5FA;
             case THEME_SYSTEM_DARK:  return 0xFF0D1117;
             case THEME_RGB:          return 0xFF04050A;
+            case THEME_CARBON_FIBRE: return 0xFF0E0D10;
             case THEME_ESPORTS_RED:
             default:                 return 0xFF07080D;
         }
@@ -219,6 +233,7 @@ public final class ThemeManager {
             case THEME_SYSTEM_LIGHT: return 0xFFFFFFFF;
             case THEME_SYSTEM_DARK:  return 0xFF151B23;
             case THEME_RGB:          return 0xFF0C0F18;
+            case THEME_CARBON_FIBRE: return 0xFF171418;
             case THEME_ESPORTS_RED:
             default:                 return 0xFF11131C;
         }
@@ -229,6 +244,7 @@ public final class ThemeManager {
             case THEME_SYSTEM_LIGHT: return 0xFFFFFFFF;
             case THEME_SYSTEM_DARK:  return 0xFF1B222C;
             case THEME_RGB:          return 0xFF121624;
+            case THEME_CARBON_FIBRE: return 0xFF201B20;
             case THEME_ESPORTS_RED:
             default:                 return 0xFF151822;
         }
@@ -239,6 +255,7 @@ public final class ThemeManager {
             case THEME_SYSTEM_LIGHT: return 0xFFD5DDE8;
             case THEME_SYSTEM_DARK:  return 0xFF2D3644;
             case THEME_RGB:          return 0xFF2A314A;
+            case THEME_CARBON_FIBRE: return 0xFF65303C;
             case THEME_ESPORTS_RED:
             default:                 return 0xFF2C1E26;
         }
@@ -258,6 +275,8 @@ public final class ThemeManager {
             case THEME_RGB:
                 // Static anchor for non-animated surfaces; animated elements use getDynamicThemeAccent()
                 return 0xFF00E5FF;
+            case THEME_CARBON_FIBRE:
+                return CARBON_ACCENT;
             case THEME_ESPORTS_RED:
             default:
                 return 0xFFFF1744;
@@ -277,6 +296,8 @@ public final class ThemeManager {
                 return 0xFF79C0FF;
             case THEME_RGB:
                 return 0xFFFF2E93;
+            case THEME_CARBON_FIBRE:
+                return CARBON_TEXT;
             case THEME_ESPORTS_RED:
             default:
                 return 0xFFFF5252;
@@ -298,14 +319,17 @@ public final class ThemeManager {
     }
 
     public static int getTextPrimary(Context context) {
+        if (isCarbonFibreTheme(context)) return CARBON_ACCENT;
         return isLightTheme(context) ? 0xFF0F172A : 0xFFF4F6FA;
     }
 
     public static int getTextSecondary(Context context) {
+        if (isCarbonFibreTheme(context)) return CARBON_TEXT;
         return isLightTheme(context) ? 0xFF475569 : 0xFF94A3B8;
     }
 
     public static int getOnAccentTextColor(Context context) {
+        if (isCarbonFibreTheme(context)) return CARBON_ON_ACCENT;
         return isRgbTheme(context) ? 0xFF04050A : 0xFFFFFFFF;
     }
 
@@ -389,7 +413,8 @@ public final class ThemeManager {
         // 2x2 Landscape Grid (Fits comfortably in horizontal screens with zero clipping)
         int[][] gridThemes = {
                 {THEME_ESPORTS_RED, THEME_SYSTEM_LIGHT},
-                {THEME_SYSTEM_DARK, THEME_RGB}
+                {THEME_SYSTEM_DARK, THEME_RGB},
+                {THEME_CARBON_FIBRE}
         };
 
         for (int row = 0; row < gridThemes.length; row++) {
@@ -397,7 +422,7 @@ public final class ThemeManager {
             rowLayout.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.bottomMargin = (row == 0) ? dp(context, 10) : 0;
+            rowLp.bottomMargin = row < gridThemes.length - 1 ? dp(context, 10) : 0;
 
             for (int col = 0; col < gridThemes[row].length; col++) {
                 final int themeId = gridThemes[row][col];
@@ -409,7 +434,7 @@ public final class ThemeManager {
                 });
                 LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (col == 0) tileLp.rightMargin = dp(context, 10);
+                if (col == 0 && gridThemes[row].length > 1) tileLp.rightMargin = dp(context, 10);
                 rowLayout.addView(tile, tileLp);
             }
             root.addView(rowLayout, rowLp);
@@ -515,6 +540,7 @@ public final class ThemeManager {
             case THEME_SYSTEM_LIGHT: return 0xFF1A56DB;
             case THEME_SYSTEM_DARK:  return 0xFF58A6FF;
             case THEME_RGB:          return 0xFF00E5FF;
+            case THEME_CARBON_FIBRE: return CARBON_ACCENT;
             case THEME_ESPORTS_RED:
             default:                 return 0xFFFF1744;
         }

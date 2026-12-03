@@ -28,6 +28,7 @@ public class TelemetrySampleEntity {
     public float batteryTemp;
     public float powerWatts;
     public int thermalStatus;
+    public Long gamePssKb;
 
     public TelemetrySampleEntity() {}
 }

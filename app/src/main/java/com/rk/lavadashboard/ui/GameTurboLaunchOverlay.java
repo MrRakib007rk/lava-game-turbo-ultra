@@ -140,14 +140,8 @@ public class GameTurboLaunchOverlay extends View {
         liveStatusLines.add((dnd ? "[OK] DND SHIELD: ARMED" : "[INFO] DND SHIELD: OFF")
                 + (antiDim ? " • ANTI-DIM LOCKED" : ""));
 
-        // 5. Shizuku NetPolicy / Cockpit HUD
-        boolean netShield = AppConfigStore.getBoolean(ctx, AppConfigStore.KEY_BG_NET_SHIELD, false);
         boolean hud = AppConfigStore.getBoolean(ctx, AppConfigStore.KEY_FLOATING_HUD, true);
-        if (elevated && netShield) {
-            liveStatusLines.add("[OK] NETPOLICY SHIELD: ACTIVE • " + (hud ? "COCKPIT HUD ARMED" : "HUD OFF"));
-        } else {
-            liveStatusLines.add(hud ? "[OK] DUAL-WING COCKPIT HUD: ARMED" : "[INFO] COCKPIT HUD: DISABLED");
-        }
+        liveStatusLines.add(hud ? "[OK] DUAL-WING COCKPIT HUD: ARMED" : "[INFO] COCKPIT HUD: DISABLED");
     }
 
     private void initPaints(Context ctx) {

@@ -5,6 +5,8 @@ import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.util.Log;
 
+import com.rk.lavadashboard.BuildConfig;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileWriter;
@@ -12,6 +14,16 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import rikka.shizuku.Shizuku;
 
@@ -27,14 +39,45 @@ public class PrivilegeManager {
     public static final String DAEMON_SOCKET_NAME = "rk_lava_telemetry_v2";
     private static final String END_MARKER = "__LAVA_EOF__";
 
+    public static final Set<String> PROTECTED_PACKAGES = Collections.unmodifiableSet(
+        new HashSet<>(Arrays.asList(
+            "moe.shizuku.privileged.api",
+            "moe.shizuku.manager",
+            "com.rk.lavadashboard",
+            "com.android.systemui",
+            "com.android.shell",
+            "com.android.permissioncontroller"
+        ))
+    );
+
+    public static boolean isProtectedPackage(String pkg) {
+        if (pkg == null || pkg.trim().isEmpty()) return true;
+        return PROTECTED_PACKAGES.contains(pkg) || pkg.startsWith("moe.shizuku.");
+    }
+
     private static volatile PrivilegeManager instance;
 
     private final Context context;
     private volatile PrivilegeMode currentMode = PrivilegeMode.BASIC_API;
+    private volatile boolean shizukuDozeWhitelisted = false;
+    private final ExecutorService shizukuExecutor = Executors.newFixedThreadPool(3, r -> {
+        Thread t = new Thread(r, "LavaShizukuWorker");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private final Shizuku.OnBinderReceivedListener binderReceivedListener = this::detectHighestTier;
+    private final Shizuku.OnBinderDeadListener binderDeadListener = () -> currentMode = PrivilegeMode.BASIC_API;
 
     private PrivilegeManager(Context context) {
         this.context = context.getApplicationContext();
-        writePcHelperScript();
+        if (BuildConfig.ENABLE_SHIZUKU_TOOLS) {
+            try {
+                Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);
+                Shizuku.addBinderDeadListener(binderDeadListener);
+            } catch (Throwable ignored) {}
+            writePcHelperScript();
+        }
         detectHighestTier();
     }
 
@@ -77,6 +120,10 @@ public class PrivilegeManager {
     }
 
     public synchronized PrivilegeMode detectHighestTier() {
+        if (!BuildConfig.ENABLE_SHIZUKU_TOOLS) {
+            currentMode = PrivilegeMode.BASIC_API;
+            return currentMode;
+        }
         // 1. Check if daemon is already running (started via PC USB ADB, Wireless ADB, or Root)
         String pingResp = executeDaemonCommand("PING");
         if (pingResp != null && pingResp.startsWith("PONG:")) {
@@ -112,10 +159,20 @@ public class PrivilegeManager {
     }
 
     public boolean isElevated() {
+        if (!BuildConfig.ENABLE_SHIZUKU_TOOLS) {
+            return false;
+        }
+        if (currentMode == PrivilegeMode.BASIC_API && checkShizukuAccess()) {
+            currentMode = PrivilegeMode.SHIZUKU;
+            Log.d(TAG, "Promoted to active SHIZUKU tier in isElevated()");
+        }
         return currentMode != PrivilegeMode.BASIC_API;
     }
 
     public String executeShellCommand(String cmd) {
+        if (!BuildConfig.ENABLE_SHIZUKU_TOOLS) {
+            return "";
+        }
         if (cmd == null || cmd.trim().isEmpty()) return "";
 
         if (currentMode == PrivilegeMode.BASIC_API) {
@@ -197,7 +254,16 @@ public class PrivilegeManager {
     private boolean checkShizukuAccess() {
         try {
             if (Shizuku.pingBinder()) {
-                return Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                boolean granted = Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                if (granted && !shizukuDozeWhitelisted) {
+                    shizukuDozeWhitelisted = true;
+                    new Thread(() -> {
+                        try {
+                            executeShizukuCommand("dumpsys deviceidle whitelist +moe.shizuku.privileged.api");
+                        } catch (Throwable ignored) {}
+                    }).start();
+                }
+                return granted;
             }
         } catch (Throwable ignored) {}
         return false;
@@ -247,23 +313,49 @@ public class PrivilegeManager {
     }
 
     private String executeShizukuCommand(String cmd) {
+        final java.lang.Process[] procRef = new java.lang.Process[1];
+        Future<String> future = null;
         try {
             Method newProcessMethod = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
             newProcessMethod.setAccessible(true);
-            java.lang.Process p = (java.lang.Process) newProcessMethod.invoke(null, new String[]{"sh", "-c", cmd}, null, null);
+            final java.lang.Process p = (java.lang.Process) newProcessMethod.invoke(null, new String[]{"sh", "-c", cmd}, null, null);
             if (p == null) return null;
+            procRef[0] = p;
+            try {
+                p.getOutputStream().close();
+            } catch (Throwable ignored) {}
 
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (sb.length() > 0) sb.append("\n");
-                    sb.append(line);
+            future = shizukuExecutor.submit(() -> {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+                     java.io.InputStream err = p.getErrorStream()) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(line);
+                    }
+                    byte[] drain = new byte[512];
+                    while (err.available() > 0 && err.read(drain) > 0) {
+                        // Drain residual stderr without blocking
+                    }
+                } finally {
+                    try {
+                        p.destroy();
+                    } catch (Throwable ignored) {}
                 }
-            }
-            p.waitFor();
-            return sb.toString();
+                return sb.toString();
+            });
+
+            return future.get(2000, TimeUnit.MILLISECONDS);
         } catch (Exception e) {
+            if (future != null) {
+                future.cancel(true);
+            }
+            if (procRef[0] != null) {
+                try {
+                    procRef[0].destroyForcibly();
+                } catch (Throwable ignored) {}
+            }
             return null;
         }
     }

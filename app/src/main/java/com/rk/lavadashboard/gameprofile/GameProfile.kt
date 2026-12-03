@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.rk.lavadashboard.PerformanceGovernor
 import com.rk.lavadashboard.audio.EsportsAudioEngine
-import com.rk.lavadashboard.audio.InGameHapticTransducer
 import com.rk.lavadashboard.display.GamingDpiManager
 
 data class GameProfile(
@@ -66,32 +65,6 @@ object GameProfileManager {
         // 2. Gaming DPI / FOV
         GamingDpiManager.applyDpi(context, profile.dpi)
 
-        // 3. FSR Render Downscale
-        if (profile.fsrScale < 0.99f) {
-            PerformanceGovernor.setDownscaleLevel(context, profile.packageName, profile.fsrScale)
-        } else {
-            PerformanceGovernor.setDownscaleActive(context, profile.packageName, false)
-        }
-
-        // 4. Touch Boost
-        PerformanceGovernor.setTouchBoostActive(context, profile.touchBoost)
-
-        // 5. FPSGO Kernel Lock
-        PerformanceGovernor.setFpsgoLockActive(context, profile.packageName, profile.fpsgoLock)
-
-        // 6. Audio Footstep Enhancer
-        val audio = EsportsAudioEngine.getInstance(context)
-        if (profile.audioPreset >= 0) {
-            audio.isAudioEnabled = true
-            audio.applyPreset(profile.audioPreset)
-        } else {
-            audio.isAudioEnabled = false
-        }
-
-        // 7. MediaTek HyperEngine Acceleration & DuraSpeed
-        PerformanceGovernor.setHyperEngineBoostActive(context, profile.hyperEngineBoost)
-
-        // 8. In-Game 3D Audio-Haptic Transducer
-        InGameHapticTransducer.getInstance(context).setActive(profile.hapticTransducer)
+        // Additional overrides require verified pre-game state before automatic application.
     }
 }

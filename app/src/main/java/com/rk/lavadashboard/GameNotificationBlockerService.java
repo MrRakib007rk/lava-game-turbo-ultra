@@ -37,8 +37,8 @@ public class GameNotificationBlockerService extends NotificationListenerService 
 
         String pkg = sbn.getPackageName();
 
-        // 1. Never block our own app's foreground service or alerts
-        if (pkg.equals(getPackageName())) return;
+        // 1. Never block protected packages (our app, Shizuku, System UI, Shell)
+        if (com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.isProtectedPackage(pkg)) return;
 
         // 2. Check if blocking is active and if this package is targeted
         if (!NotificationBlockerHelper.isAppBlocked(this, pkg)) {

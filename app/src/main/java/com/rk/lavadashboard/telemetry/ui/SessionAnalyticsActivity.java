@@ -1,6 +1,7 @@
 package com.rk.lavadashboard.telemetry.ui;
 
 import android.app.Activity;
+import com.rk.lavadashboard.ui.ThemeManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -43,13 +44,18 @@ public class SessionAnalyticsActivity extends Activity {
     private TelemetryLineChartView chartFps;
     private TelemetryLineChartView chartThermals;
 
+    private TelemetryLineChartView chartFrameTime, chartPower, chartGameMemory;
+    private TextView slowSamples;
     private TextView valAvgFps, val1PctLow, valFrameTime;
     private TextView valPeakCpu, valPeakGpu, valPeakBatt;
     private TextView valPowerWatts, valBattHealth, valBattDrain;
 
+    private boolean carbonFibre;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        carbonFibre = ThemeManager.isCarbonFibreTheme(this);
         setupWindow();
 
         db = TelemetryDatabase.getInstance(this);
@@ -58,7 +64,7 @@ public class SessionAnalyticsActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xFF080C1E);
+        scroll.setBackgroundColor(carbonFibre ? ThemeManager.getBackgroundColor(this) : 0xFF080C1E);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -78,7 +84,7 @@ public class SessionAnalyticsActivity extends Activity {
 
         tvSessionHeader = new TextView(this);
         tvSessionHeader.setText("Match Performance Analytics");
-        tvSessionHeader.setTextColor(Color.WHITE);
+        tvSessionHeader.setTextColor(carbonFibre ? ThemeManager.getAccentColor(this) : Color.WHITE);
         tvSessionHeader.setTextSize(16f);
         tvSessionHeader.setTypeface(Typeface.DEFAULT_BOLD);
         tvSessionHeader.setPadding(dp(12), 0, 0, 0);
@@ -88,7 +94,7 @@ public class SessionAnalyticsActivity extends Activity {
 
         // Card 1: FPS & Frame Pacing Graph
         LinearLayout fpsCard = createCard(0xFF101728, 0xFF00E5FF, dp(1.5f));
-        TextView fpsTitle = createSectionTitle("1. FRAME RATE & STABILITY (120Hz VSYNC)");
+        TextView fpsTitle = createSectionTitle("1. FRAME RATE & FRAME TIME");
         fpsCard.addView(fpsTitle);
 
         tvScrubFps = new TextView(this);
@@ -120,6 +126,9 @@ public class SessionAnalyticsActivity extends Activity {
         valFrameTime = addStatPill(pillsFps, "FRAME TIME", "--", 0xFF80D8FF);
         fpsCard.addView(pillsFps);
 
+        chartFrameTime = addTrendChart(fpsCard, "Frame intervals (measured or estimated from FPS)");
+        slowSamples = createSectionTitle("Slow samples: unavailable");
+        fpsCard.addView(slowSamples);
         root.addView(fpsCard, cardLayoutParams());
 
         // Card 2: Thermals & Throttling Graph (CPU / GPU / Battery)
@@ -160,7 +169,7 @@ public class SessionAnalyticsActivity extends Activity {
 
         // Card 3: Power & Battery Health Metrics Card
         LinearLayout powerCard = createCard(0xFF101728, 0xFF00E676, dp(1.5f));
-        TextView powerTitle = createSectionTitle("3. POWER DRAW & BATTERY EFFICIENCY");
+        TextView powerTitle = createSectionTitle("3. BATTERY POWER & GAME MEMORY");
         powerCard.addView(powerTitle);
 
         LinearLayout pillsPower = new LinearLayout(this);
@@ -172,6 +181,8 @@ public class SessionAnalyticsActivity extends Activity {
         valBattDrain = addStatPill(pillsPower, "BATTERY DRAIN", "--", 0xFFFF8A80);
         powerCard.addView(pillsPower);
 
+        chartPower = addTrendChart(powerCard, "Battery power magnitude");
+        chartGameMemory = addTrendChart(powerCard, "Game process memory (PSS)");
         root.addView(powerCard, cardLayoutParams());
 
         loadSessionDataAsync();
@@ -226,6 +237,11 @@ public class SessionAnalyticsActivity extends Activity {
         valBattDrain.setText("-" + session.batteryDrainPercent + "%");
 
         // Prepare Chart Points
+        List<Float> framePoints = new ArrayList<>();
+        List<Float> powerPoints = new ArrayList<>();
+        List<Float> memoryPoints = new ArrayList<>();
+        int validIntervals = 0;
+        int slowIntervals = 0;
         List<Float> fpsPoints = new ArrayList<>();
         List<Float> cpuPoints = new ArrayList<>();
         List<Float> gpuPoints = new ArrayList<>();
@@ -233,10 +249,27 @@ public class SessionAnalyticsActivity extends Activity {
 
         for (TelemetrySampleEntity s : samples) {
             fpsPoints.add((float) s.fps);
+            boolean hasInterval = Float.isFinite(s.frameTimeMs) && s.frameTimeMs > 0;
+            framePoints.add(hasInterval ? s.frameTimeMs : Float.NaN);
+            if (hasInterval) {
+                validIntervals++;
+                if (s.frameTimeMs > 1000f / 30f) slowIntervals++;
+            }
+            powerPoints.add(s.powerWatts > 0 ? s.powerWatts : Float.NaN);
+            memoryPoints.add(s.gamePssKb != null ? s.gamePssKb / 1024f : Float.NaN);
             cpuPoints.add(s.cpuTemp > 0 ? s.cpuTemp : 0f);
             gpuPoints.add(s.gpuTemp > 0 ? s.gpuTemp : 0f);
             battPoints.add(s.batteryTemp > 0 ? s.batteryTemp : 0f);
         }
+
+        chartFrameTime.setSeries(java.util.Collections.singletonList(
+                new TelemetryLineChartView.ChartSeries("Frame interval", 0xFF80D8FF, framePoints)), " ms");
+        chartPower.setSeries(java.util.Collections.singletonList(
+                new TelemetryLineChartView.ChartSeries("Battery power", 0xFF00E676, powerPoints)), " W");
+        chartGameMemory.setSeries(java.util.Collections.singletonList(
+                new TelemetryLineChartView.ChartSeries("Process PSS", 0xFFFFB800, memoryPoints)), " MiB");
+        slowSamples.setText(validIntervals == 0 ? "Slow samples: unavailable"
+                : String.format(Locale.US, "Samples above 33.3 ms: %d of %d", slowIntervals, validIntervals));
 
         // Plot FPS Chart
         List<TelemetryLineChartView.ChartSeries> fpsSeries = new ArrayList<>();
@@ -252,6 +285,13 @@ public class SessionAnalyticsActivity extends Activity {
         chartThermals.setSeries(thermalSeries, "°C");
     }
 
+    private TelemetryLineChartView addTrendChart(LinearLayout card, String title) {
+        card.addView(createSectionTitle(title));
+        TelemetryLineChartView chart = new TelemetryLineChartView(this);
+        card.addView(chart, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(140)));
+        return chart;
+    }
+
     private TextView addStatPill(LinearLayout parent, String label, String initialVal, int valColor) {
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.VERTICAL);
@@ -259,14 +299,14 @@ public class SessionAnalyticsActivity extends Activity {
         pill.setPadding(dp(8), dp(6), dp(8), dp(6));
 
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF172033);
+        bg.setColor(carbonFibre ? ThemeManager.getSurfaceColor(this) : 0xFF172033);
         bg.setCornerRadius(dp(8));
-        bg.setStroke(dp(1), 0x3300E5FF);
+        bg.setStroke(dp(1), carbonFibre ? ThemeManager.getCardBorderColor(this) : 0x3300E5FF);
         pill.setBackground(bg);
 
         TextView tvLabel = new TextView(this);
         tvLabel.setText(label);
-        tvLabel.setTextColor(0xFF90A4AE);
+        tvLabel.setTextColor(carbonFibre ? ThemeManager.getTextSecondary(this) : 0xFF90A4AE);
         tvLabel.setTextSize(10f);
         tvLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvLabel.setGravity(Gravity.CENTER);
@@ -274,7 +314,7 @@ public class SessionAnalyticsActivity extends Activity {
 
         TextView tvVal = new TextView(this);
         tvVal.setText(initialVal);
-        tvVal.setTextColor(valColor);
+        tvVal.setTextColor(carbonFibre ? ThemeManager.getTextSecondary(this) : valColor);
         tvVal.setTextSize(13f);
         tvVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvVal.setGravity(Gravity.CENTER);
@@ -293,9 +333,9 @@ public class SessionAnalyticsActivity extends Activity {
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(bgColor);
+        shape.setColor(carbonFibre ? ThemeManager.getCardBackgroundColor(this) : bgColor);
         shape.setCornerRadius(dp(12));
-        shape.setStroke(strokeWidthPx, strokeColor);
+        shape.setStroke(strokeWidthPx, carbonFibre ? ThemeManager.getCardBorderColor(this) : strokeColor);
         card.setBackground(shape);
         return card;
     }
@@ -303,7 +343,7 @@ public class SessionAnalyticsActivity extends Activity {
     private TextView createSectionTitle(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(0xFF00E5FF);
+        tv.setTextColor(carbonFibre ? ThemeManager.getAccentColor(this) : 0xFF00E5FF);
         tv.setTextSize(11f);
         tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tv.setPadding(0, 0, 0, dp(4));

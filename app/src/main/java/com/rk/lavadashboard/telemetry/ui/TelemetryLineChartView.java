@@ -258,12 +258,22 @@ public class TelemetryLineChartView extends View {
             float dx = chartW / (series.values.size() - 1);
 
             boolean first = true;
+            float lastX = padL;
             for (int i = 0; i < series.values.size(); i++) {
                 Float val = series.values.get(i);
-                float safeVal = (val != null && Float.isFinite(val)) ? val : minY;
+                if (val == null || !Float.isFinite(val)) {
+                    if (!first) {
+                        fillPath.lineTo(lastX, padB);
+                        fillPath.close();
+                    }
+                    first = true;
+                    continue;
+                }
+                float safeVal = val;
                 float clamped = Math.max(minY, Math.min(maxY, safeVal));
                 float py = padB - (((clamped - minY) / (maxY - minY)) * chartH);
                 float px = padL + (i * dx);
+                lastX = px;
 
                 if (first) {
                     path.moveTo(px, py);
@@ -276,8 +286,10 @@ public class TelemetryLineChartView extends View {
                 }
             }
 
-            fillPath.lineTo(padL + ((series.values.size() - 1) * dx), padB);
-            fillPath.close();
+            if (!first) {
+                fillPath.lineTo(lastX, padB);
+                fillPath.close();
+            }
 
             // Gradient fill under the primary line (only if single series)
             if (activeSeries.size() == 1) {

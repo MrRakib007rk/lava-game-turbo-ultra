@@ -16,14 +16,31 @@ android {
         versionName '2.1'
     }
 
+    flavorDimensions "distribution"
+    productFlavors {
+        playStore {
+            dimension "distribution"
+            buildConfigField "boolean", "ENABLE_SHIZUKU_TOOLS", "false"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"PLAY_STORE\""
+        }
+        githubFull {
+            dimension "distribution"
+            buildConfigField "boolean", "ENABLE_SHIZUKU_TOOLS", "true"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"GITHUB_FULL\""
+        }
+    }
+
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
     buildFeatures {
         aidl = true
+        buildConfig = true
         compose = true
     }
 
@@ -67,8 +84,4 @@ tasks.register('syncToDrive', Exec) {
     ignoreExitValue = true
 }
 
-afterEvaluate {
-    tasks.named('assembleDebug').configure {
-        finalizedBy 'syncToDrive'
-    }
-}
+// The local watcher handles Drive sync independently of Gradle.

@@ -1,20 +1,13 @@
 package com.rk.lavadashboard.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rk.lavadashboard.BuildConfig
 import com.rk.lavadashboard.LegalPolicyDialog
 import com.rk.lavadashboard.haptics.HapticEngine
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager
@@ -141,42 +135,16 @@ private fun SettingsScreen(
     var rgbSpeedMs by remember { mutableIntStateOf(ThemeManager.getRgbCycleDurationMs(context)) }
     var privMode by remember { mutableStateOf(PrivilegeManager.getInstance(context).currentMode) }
 
-    val isRgb = themeVersion == ThemeManager.THEME_RGB
-    val infiniteTransition = rememberInfiniteTransition(label = "rgbCycle")
-    val rgbHue by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = rgbSpeedMs.coerceIn(1200, 12000), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rgbHue"
-    )
-
-    val bgColor by animateColorAsState(
-        targetValue = Color(ThemeManager.getBackgroundColor(context)),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "bg"
-    )
-    val surfaceColor by animateColorAsState(
-        targetValue = Color(ThemeManager.getSurfaceColor(context)),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "surface"
-    )
-    val cardColor = Color(ThemeManager.getCardBackgroundColor(context))
-    val borderColor = Color(ThemeManager.getCardBorderColor(context))
-    val textPrimary = Color(ThemeManager.getTextPrimary(context))
-    val textSecondary = Color(ThemeManager.getTextSecondary(context))
-    val accentColor = if (isRgb) Color(ThemeManager.getRgbSpectrumColor(rgbHue)) else Color(ThemeManager.getAccentColor(context))
-    val secondaryAccent = if (isRgb) Color(ThemeManager.getRgbSpectrumColor(rgbHue + 120f)) else Color(ThemeManager.getAccentSecondary(context))
-
-    val fontFamily = remember(fontVersion) {
-        when (fontVersion) {
-            ThemeManager.FONT_MONO -> FontFamily.Monospace
-            ThemeManager.FONT_SERIF -> FontFamily.Serif
-            else -> FontFamily.SansSerif
-        }
-    }
+    val theme = lavaComposeTheme(themeVersion, fontVersion, rgbSpeedMs)
+    val bgColor = theme.background
+    val surfaceColor = theme.surface
+    val cardColor = theme.card
+    val borderColor = theme.border
+    val textPrimary = theme.textPrimary
+    val textSecondary = theme.textSecondary
+    val accentColor = theme.accent
+    val secondaryAccent = theme.secondaryAccent
+    val fontFamily = theme.fontFamily
 
     Column(
         modifier = Modifier
@@ -342,6 +310,7 @@ private fun FeaturesPane(
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { SectionLabel("CORE GAMING FEATURES (STANDARD API)", accentColor, fontFamily) }
         item { ToggleCard("In-Game Cockpit Overlay HUD", "Enable floating edge pill and dual-wing cockpit drawer while gaming", AppConfigStore.KEY_FLOATING_HUD, true, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
+        item { ToggleCard("Always-On Mini-Stats Strip", "Draggable 1-line FPS, CPU GHz, Temp and RAM bar during gameplay", AppConfigStore.KEY_MINI_STATS_STRIP, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Gaming DND Shield", "Block heads-up banners and notification interruptions during matches", AppConfigStore.KEY_DND_SHIELD, true, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Mute Incoming Calls", "Silence call ringtones while a game session is active", AppConfigStore.KEY_MUTE_CALLS, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Footsteps Audio Equalizer", "Apply Android AudioEffect EQ curve tuned for 2.5kHz–4kHz clarity", AppConfigStore.KEY_FOOTSTEPS_EQ, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
@@ -353,7 +322,6 @@ private fun FeaturesPane(
             Spacer(modifier = Modifier.height(4.dp))
             SectionLabel("ELEVATED FEATURES (SHIZUKU / ADB UID 2000)", accentColor, fontFamily)
         }
-        item { ToggleCard("Background Network Shield (netpolicy)", "Restrict background data sync during matches to stabilize ping", AppConfigStore.KEY_BG_NET_SHIELD, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Android GameManager Render Scale", "Apply ban-safe SurfaceFlinger resolution scaling (90% / 85% / 75%)", AppConfigStore.KEY_RENDER_SCALE, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Per-Game Refresh Rate & FPS Cap", "Synchronize display Hz with target frame pacing via GameManager", AppConfigStore.KEY_FPS_CAP, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
     }
@@ -367,7 +335,10 @@ private fun AppearancePane(
     onSelectTheme: (Int) -> Unit, onSelectFont: (Int) -> Unit, onSelectRgbSpeed: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    val themes = listOf(ThemeManager.THEME_ESPORTS_RED, ThemeManager.THEME_SYSTEM_LIGHT, ThemeManager.THEME_SYSTEM_DARK, ThemeManager.THEME_RGB)
+    val themes = listOf(
+        ThemeManager.THEME_ESPORTS_RED, ThemeManager.THEME_SYSTEM_LIGHT,
+        ThemeManager.THEME_SYSTEM_DARK, ThemeManager.THEME_RGB, ThemeManager.THEME_CARBON_FIBRE
+    )
     val fonts = listOf(ThemeManager.FONT_SYSTEM, ThemeManager.FONT_CONDENSED, ThemeManager.FONT_MONO, ThemeManager.FONT_SERIF)
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -398,6 +369,7 @@ private fun AppearancePane(
                                         val dotColor = when (tId) {
                                             ThemeManager.THEME_SYSTEM_LIGHT -> Color(0xFF1A56DB)
                                             ThemeManager.THEME_SYSTEM_DARK -> Color(0xFF58A6FF)
+                                            ThemeManager.THEME_CARBON_FIBRE -> Color(ThemeManager.CARBON_ACCENT)
                                             else -> Color(0xFFFF1744)
                                         }
                                         mod.background(dotColor)
@@ -447,8 +419,25 @@ private fun GameSpacePane(
     val context = LocalContext.current
     var defaultMode by remember { mutableIntStateOf(AppConfigStore.getDefaultSpaceMode(context)) }
     var cardCount by remember { mutableIntStateOf(AppConfigStore.getReactorVisibleCardCount(context)) }
+    var overlayStyle by remember { mutableIntStateOf(AppConfigStore.getInt(context, AppConfigStore.KEY_OVERLAY_STYLE, 0)) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item { SectionLabel("IN-GAME OVERLAY STYLE", accentColor, fontFamily) }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectableChip("Tactical Blade", overlayStyle == 0, cardColor, borderColor, accentColor, textPrimary, fontFamily, Modifier.weight(1f)) {
+                    overlayStyle = 0
+                    AppConfigStore.setInt(context, AppConfigStore.KEY_OVERLAY_STYLE, 0)
+                    onLayoutChanged()
+                }
+                SelectableChip("Dual-Wing Cockpit", overlayStyle == 1, cardColor, borderColor, accentColor, textPrimary, fontFamily, Modifier.weight(1f)) {
+                    overlayStyle = 1
+                    AppConfigStore.setInt(context, AppConfigStore.KEY_OVERLAY_STYLE, 1)
+                    onLayoutChanged()
+                }
+            }
+        }
+
         item { SectionLabel("DEFAULT GAME SPACE VIEW", accentColor, fontFamily) }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -488,6 +477,21 @@ private fun GameSpacePane(
 }
 
 @Composable
+private fun OpenSetupChecklistButton(accentColor: Color, fontFamily: FontFamily) {
+    val context = LocalContext.current
+    OutlinedButton(
+        onClick = {
+            if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+            context.startActivity(Intent(context, SetupWizardActivity::class.java))
+        },
+        border = BorderStroke(1.dp, accentColor),
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Text("OPEN SETUP CHECKLIST", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+    }
+}
+
+@Composable
 private fun PrivilegePane(
     privMode: PrivilegeMode, cardColor: Color, borderColor: Color, accentColor: Color,
     textPrimary: Color, textSecondary: Color, fontFamily: FontFamily,
@@ -498,6 +502,19 @@ private fun PrivilegePane(
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { SectionLabel("ACTIVE PRIVILEGE TIER", accentColor, fontFamily) }
+        if (!BuildConfig.ENABLE_SHIZUKU_TOOLS) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp)
+                ) {
+                    Text("Detected Mode: BASIC_API (${BuildConfig.DISTRIBUTION_CHANNEL})", color = accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Play Store Edition: Standard Android APIs active. Shizuku and Root tools are disabled in this build.", color = textSecondary, fontSize = 11.5.sp, fontFamily = fontFamily)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OpenSetupChecklistButton(accentColor, fontFamily)
+                }
+            }
+        } else {
         item {
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp)
@@ -520,6 +537,7 @@ private fun PrivilegePane(
             }
         }
 
+        item { OpenSetupChecklistButton(accentColor, fontFamily) }
         item { SectionLabel("TIER 3 — ROOTED DEVICE FEATURES (UID 0)", accentColor, fontFamily) }
         item {
             Row(
@@ -545,6 +563,7 @@ private fun PrivilegePane(
                 )
             }
         }
+        }
     }
 }
 
@@ -564,7 +583,7 @@ private fun AboutPane(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("Game Turbo Ultra (v2.1 • Build 4)", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text("Game Turbo Ultra (v2.1 • Build 4 • ${BuildConfig.DISTRIBUTION_CHANNEL})", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                 Text("Developer: RK GamerXtec  •  Organization: Xtech Technologies", color = accentColor, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = fontFamily)
                 Text("Engineered for MediaTek Dimensity 7300 (MT6878) • Zero-Gimmick, Ban-Safe Architecture.", color = textSecondary, fontSize = 11.sp, fontFamily = fontFamily)
             }

@@ -220,6 +220,37 @@ public class EsportsAudioEngine {
         }
     }
 
+    public synchronized String getHardwareProofSummary() {
+        if (equalizer == null) {
+            initAudioEffects();
+        }
+        if (equalizer == null) {
+            return "DSP BLOCKED BY OS (Global session 0 rejected)";
+        }
+        try {
+            boolean enabled = equalizer.getEnabled();
+            short numBands = equalizer.getNumberOfBands();
+            if (!enabled) {
+                return "DSP STANDBY (Bypassed, " + numBands + " hardware bands ready)";
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("DSP ACTIVE (").append(numBands).append(" bands: ");
+            for (short b = 0; b < numBands; b++) {
+                if (b > 0) sb.append(" | ");
+                int hz = equalizer.getCenterFreq(b) / 1000;
+                String freqLabel = hz >= 1000
+                        ? String.format(Locale.US, "%.1fkHz", hz / 1000f).replace(".0kHz", "kHz")
+                        : (hz + "Hz");
+                int db = Math.round(equalizer.getBandLevel(b) / 100f);
+                sb.append(freqLabel).append(" ").append(db >= 0 ? "+" : "").append(db).append("dB");
+            }
+            sb.append(")");
+            return sb.toString();
+        } catch (Throwable t) {
+            return "DSP BLOCKED BY OS (Global session 0 rejected)";
+        }
+    }
+
     public static void showAudioEngineDialog(Context context) {
         if (context != null) {
             getInstance(context).openAudioEqDialog(context);
@@ -304,6 +335,36 @@ public class EsportsAudioEngine {
         swEnable.setThumbTintList(android.content.res.ColorStateList.valueOf(swAccent));
         swEnable.setTrackTintList(android.content.res.ColorStateList.valueOf(
                 Color.argb(90, Color.red(swAccent), Color.green(swAccent), Color.blue(swAccent))));
+        masterRow.addView(swEnable);
+        masterRow.setClickable(true);
+        masterRow.setOnClickListener(v -> swEnable.toggle());
+        root.addView(masterRow);
+
+        // 2b. Live Hardware DSP Proof Banner
+        final TextView tvHardwareProof = new TextView(activityContext);
+        tvHardwareProof.setTextSize(10.5f);
+        tvHardwareProof.setTypeface(ThemeManager.getTypeface(activityContext, Typeface.BOLD));
+        tvHardwareProof.setPadding(dp(activityContext, 10), dp(activityContext, 8), dp(activityContext, 10), dp(activityContext, 8));
+        final Runnable refreshProofBanner = () -> {
+            String summary = getHardwareProofSummary();
+            boolean dspActive = summary.startsWith("DSP ACTIVE");
+            boolean dspBlocked = summary.startsWith("DSP BLOCKED");
+            int statusColor = dspActive ? 0xFF00E676 : (dspBlocked ? 0xFFFF1744 : textSecondary);
+            tvHardwareProof.setText(summary);
+            tvHardwareProof.setTextColor(statusColor);
+            GradientDrawable proofBg = new GradientDrawable();
+            proofBg.setCornerRadius(dp(activityContext, 9));
+            proofBg.setColor(cardBg);
+            proofBg.setStroke(dp(activityContext, 1), dspActive ? 0xFF00E676 : (dspBlocked ? 0xFFFF1744 : border));
+            tvHardwareProof.setBackground(proofBg);
+        };
+        refreshProofBanner.run();
+
+        LinearLayout.LayoutParams proofLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        proofLp.topMargin = dp(activityContext, 8);
+        root.addView(tvHardwareProof, proofLp);
+
         swEnable.setOnCheckedChangeListener((btn, isChecked) -> {
             if (AppConfigStore.isHapticsEnabled(activityContext)) HapticEngine.getInstance(activityContext).click();
             setAudioEnabled(isChecked);
@@ -311,12 +372,9 @@ public class EsportsAudioEngine {
             if (isChecked) {
                 applyPreset(getCurrentPreset());
             }
+            refreshProofBanner.run();
             Toast.makeText(activityContext, isChecked ? "Audio EQ: ACTIVE" : "Audio EQ: BYPASS", Toast.LENGTH_SHORT).show();
         });
-        masterRow.addView(swEnable);
-        masterRow.setClickable(true);
-        masterRow.setOnClickListener(v -> swEnable.toggle());
-        root.addView(masterRow);
 
         // 3. Preset Selector Pills
         TextView tvPresets = new TextView(activityContext);
@@ -353,8 +411,8 @@ public class EsportsAudioEngine {
                 swEnable.setChecked(true);
                 applyPreset(pIndex);
                 updatePresetButtonStyles(presetButtons, getCurrentPreset(), activityContext);
+                refreshProofBanner.run();
                 Toast.makeText(activityContext, "Applied: " + getPresetName(pIndex), Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
             });
             presetRow.addView(b);
         }
@@ -394,7 +452,11 @@ public class EsportsAudioEngine {
         root.setScaleY(0.92f);
         root.setAlpha(0f);
         try {
-            dialog.show();
+            if (context instanceof com.rk.lavadashboard.OverlayService) {
+                ((com.rk.lavadashboard.OverlayService) context).showOwnedDialog(dialog);
+            } else {
+                dialog.show();
+            }
         } catch (Throwable ignored) {}
 
         root.animate().alpha(1f).setDuration(180).start();

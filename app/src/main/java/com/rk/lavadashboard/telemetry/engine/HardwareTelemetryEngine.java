@@ -22,6 +22,9 @@ public class HardwareTelemetryEngine {
 
     private final BatteryManager batteryManager;
     private final PowerManager powerManager;
+    private String lastPssPackage;
+    private long lastPssReadMs;
+    private Long lastPssKb;
     private volatile LiveMetrics latestMetrics = new LiveMetrics();
 
     public static class LiveMetrics {
@@ -34,6 +37,7 @@ public class HardwareTelemetryEngine {
         public int cpuLoadPct = -1;
         public int gpuLoadPct = -1;
         public String activeGamePkg = null;
+        public Long gamePssKb;
         public float powerWatts = 0f;
         public int batteryCurrentMa = 0;
         public int thermalStatus = 0;
@@ -48,7 +52,7 @@ public class HardwareTelemetryEngine {
         this.context = context.getApplicationContext();
         this.privilegeManager = PrivilegeManager.getInstance(this.context);
         this.thermalScanner = new ThermalNodeScanner(this.privilegeManager);
-        this.fpsMonitor = new SurfaceFlingerFpsMonitor(this.privilegeManager);
+        this.fpsMonitor = new SurfaceFlingerFpsMonitor(this.context, this.privilegeManager);
 
         this.batteryManager = (BatteryManager) this.context.getSystemService(Context.BATTERY_SERVICE);
         this.powerManager = (PowerManager) this.context.getSystemService(Context.POWER_SERVICE);
@@ -86,20 +90,22 @@ public class HardwareTelemetryEngine {
                     }
                 } catch (NumberFormatException ignored) {}
             }
-        } else {
-            SurfaceFlingerFpsMonitor.FpsResult fpsResult = fpsMonitor.sampleFps();
-            m.fps = fpsResult.fps;
-            m.fps1PercentLow = fpsResult.fps1PercentLow;
-            m.frameTimeMs = fpsResult.avgFrameTimeMs;
-            m.activeGamePkg = fpsResult.activePackage;
-    
-            m.cpuTempC = thermalScanner.getCpuTemp();
-            m.gpuTempC = thermalScanner.getGpuTemp();
-            m.socTempC = thermalScanner.getSocTemp();
-    
-            m.gpuLoadPct = fpsMonitor.sampleGpuLoad();
-    
         }
+        if (m.fps <= 0 || m.activeGamePkg == null || m.activeGamePkg.trim().isEmpty()) {
+            m.fps = -1;
+            SurfaceFlingerFpsMonitor.FpsResult direct = fpsMonitor.sampleFps();
+            if (direct.activePackage != null && !direct.activePackage.trim().isEmpty()) {
+                m.activeGamePkg = direct.activePackage;
+                m.fps = direct.fps;
+                m.fps1PercentLow = direct.fps1PercentLow;
+                m.frameTimeMs = direct.avgFrameTimeMs;
+            }
+        }
+
+        if (!Float.isFinite(m.cpuTempC) || m.cpuTempC <= 0f) m.cpuTempC = thermalScanner.getCpuTemp();
+        if (!Float.isFinite(m.gpuTempC) || m.gpuTempC <= 0f) m.gpuTempC = thermalScanner.getGpuTemp();
+        if (m.gpuLoadPct < 0 || m.gpuLoadPct > 100) m.gpuLoadPct = fpsMonitor.sampleGpuLoad();
+        m.socTempC = thermalScanner.getSocTemp();
 
         // 4. Sample Battery Current & Power
         if (batteryManager != null) {
@@ -122,8 +128,29 @@ public class HardwareTelemetryEngine {
             } catch (Exception ignored) {}
         }
 
+        m.gamePssKb = sampleGamePss(m.activeGamePkg);
         latestMetrics = m;
         return m;
+    }
+
+    private Long sampleGamePss(String activity) {
+        if (!privilegeManager.isElevated() || activity == null) return null;
+        String pkg = activity.split("/", 2)[0].trim();
+        if (!pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) return null;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (pkg.equals(lastPssPackage) && now - lastPssReadMs < 10_000L) return lastPssKb;
+        lastPssPackage = pkg;
+        lastPssReadMs = now;
+        lastPssKb = null;
+        String output = privilegeManager.executeShellCommand("dumpsys meminfo " + pkg);
+        if (output != null) {
+            // TOTAL PSS is per process in a multi-process dump. Use only the
+            // first process's total and label the series as process memory.
+            java.util.regex.Matcher pss = java.util.regex.Pattern
+                    .compile("(?m)^\\s*TOTAL PSS:\\s*(\\d+)").matcher(output);
+            if (pss.find()) lastPssKb = Long.parseLong(pss.group(1));
+        }
+        return lastPssKb;
     }
 
     public LiveMetrics getLatestMetrics() {

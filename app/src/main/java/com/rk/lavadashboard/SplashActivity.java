@@ -83,6 +83,13 @@ public class SplashActivity extends Activity {
 
         ImageView iconView = new ImageView(this);
         iconView.setImageResource(R.mipmap.ic_launcher);
+        iconView.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        iconView.setClipToOutline(true);
         int iconSize = dp(64);
         logoCluster.addView(iconView, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
 

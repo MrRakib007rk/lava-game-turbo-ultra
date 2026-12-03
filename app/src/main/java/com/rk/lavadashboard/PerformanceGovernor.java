@@ -1,5 +1,6 @@
 package com.rk.lavadashboard;
 
+import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -58,10 +60,16 @@ public class PerformanceGovernor {
         isHyperEngineActive = prefs.getBoolean(KEY_HYPER_ENGINE, true);
     }
 
-    public static void setMode(Context context, int mode) {
+    public static void saveModePreference(Context context, int mode) {
         currentMode = mode;
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_MODE, mode).apply();
+    }
+
+    public static void setMode(Context context, int mode) {
+        if (com.rk.lavadashboard.service.GameExitStateRestorer.getInstance()
+                .applySessionGovernorMode(context, mode)) return;
+        saveModePreference(context, mode);
 
         ContentResolver cr = context.getContentResolver();
 
@@ -75,13 +83,12 @@ public class PerformanceGovernor {
                 try {
                     Settings.Secure.putInt(cr, "long_press_timeout", 250);
                     Settings.System.putInt(cr, "pointer_speed", 7);
-                    Settings.Global.putInt(cr, "block_untrusted_touches", 0);
                     Settings.Global.putInt(cr, "wifi_scan_throttle_enabled", 0);
                     Settings.Global.putInt(cr, "mobile_data_always_on", 1);
                 } catch (Exception ignored) {}
 
                 // Request performance mode, 120Hz VSYNC, Esports 250ms touch response, GPU driver opt-in for all games
-                writeCmd("cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0; settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0; settings put secure long_press_timeout 250; settings put system pointer_speed 7; settings put global block_untrusted_touches 0; settings put global wifi_scan_throttle_enabled 0; settings put global mobile_data_always_on 1; settings put global updatable_driver_all_apps 1; settings put global updatable_driver_production_opt_in_apps com.proxima.dfm,com.levelinfinite.gst,com.activision.callofduty.shooter,com.dts.freefiremax,com.garena.game.ffi,com.pubg.newstate,com.mobile.legends,com.winlator.banner,com.limelight");
+                writeCmd("cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0; settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0; settings put secure long_press_timeout 250; settings put system pointer_speed 7; settings put global wifi_scan_throttle_enabled 0; settings put global mobile_data_always_on 1; settings put global updatable_driver_all_apps 1; settings put global updatable_driver_production_opt_in_apps com.proxima.dfm,com.levelinfinite.gst,com.activision.callofduty.shooter,com.dts.freefiremax,com.garena.game.ffi,com.pubg.newstate,com.mobile.legends,com.winlator.banner,com.limelight");
 
                 // Activate Network Governor boost
                 NetworkGovernor.applyNetworkBoost(context, true);
@@ -99,7 +106,6 @@ public class PerformanceGovernor {
                 try {
                     Settings.Secure.putInt(cr, "long_press_timeout", 400);
                     Settings.System.putInt(cr, "pointer_speed", 0);
-                    Settings.Global.putInt(cr, "block_untrusted_touches", 1);
                 } catch (Exception ignored) {}
 
                 writeCmd("cmd power set-fixed-performance-mode-enabled false; cmd power set-mode 0; settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 120.0; settings put secure long_press_timeout 400; settings put system pointer_speed 0");
@@ -149,7 +155,27 @@ public class PerformanceGovernor {
     }
 
     public static void purgeBackgroundRam(Context context) {
-        writeCmd("am kill-all; sync");
+        if (context != null) {
+            try {
+                ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+                if (am != null) {
+                    List<ActivityManager.RunningAppProcessInfo> processes = am.getRunningAppProcesses();
+                    if (processes != null) {
+                        for (ActivityManager.RunningAppProcessInfo process : processes) {
+                            if (process.pkgList != null) {
+                                for (String pkg : process.pkgList) {
+                                    if (!com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.isProtectedPackage(pkg)) {
+                                        try {
+                                            am.killBackgroundProcesses(pkg);
+                                        } catch (Throwable ignored) {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
         vibrate(context, 60);
         Toast.makeText(context, " RAM PURGE: Cleared background cache", Toast.LENGTH_SHORT).show();
     }
@@ -206,6 +232,8 @@ public class PerformanceGovernor {
         }
         if (isFpsgoLocked) {
             if (packageName != null && !packageName.isEmpty()) {
+                com.rk.lavadashboard.service.GameExitStateRestorer.getInstance()
+                        .recordGameModeChange(context, packageName);
                 applyFpsgoPerformanceMode(packageName);
             } else {
                 writeCmd("cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0");
@@ -266,6 +294,8 @@ public class PerformanceGovernor {
         if (isDownscaleActive) {
             ensurePrivilegeForFeature(context, "FSR Downscale");
             if (packageName != null && !packageName.isEmpty()) {
+                com.rk.lavadashboard.service.GameExitStateRestorer.getInstance()
+                        .recordGameModeChange(context, packageName);
                 applyRenderDownscaleToPackage(packageName, downscaleValue);
             }
             int pct = Math.round(downscaleValue * 100f);
@@ -354,6 +384,8 @@ public class PerformanceGovernor {
 
         if (isFpsgoLocked) {
             if (packageName != null && !packageName.isEmpty()) {
+                com.rk.lavadashboard.service.GameExitStateRestorer.getInstance()
+                        .recordGameModeChange(context, packageName);
                 applyFpsgoPerformanceMode(packageName);
             } else {
                 writeCmd("cmd power set-fixed-performance-mode-enabled true; cmd power set-mode 0");
@@ -419,62 +451,35 @@ public class PerformanceGovernor {
     }
 
     public static void launchGameWithTurbo(Context context, String packageName) {
-        setMode(context, MODE_TURBO);
+        launchGameWithTurbo(context, packageName, null);
+    }
 
-        // --- Feature: Auto RAM Purge on Launch ---
-        // Purge background app cache and dead processes before starting the game
-        purgeBackgroundRam(context);
-
-        // --- Feature 1: FSR Render Downscale ---
-        // If the user has enabled render downscaling, apply it to this game via Android GameManager.
-        // This tells the system to render the game surface at a reduced internal resolution
-        // (e.g. 85% of native), then upscale to display — yielding ~25% lower GPU workload.
-        if (isDownscaleActive && packageName != null && !packageName.isEmpty()) {
-            applyRenderDownscaleToPackage(packageName, downscaleValue);
-        }
-
-        // --- Feature 2: FPSGO Kernel Governor Lock ---
-        // When enabled, instructs the Android GameManager to switch this game into PERFORMANCE
-        // mode, which signals the MediaTek FPSGO kernel governor to lock into its highest
-        // frame-pacing tier. This prevents the scheduler from under-clocking CPU/GPU mid-game
-        // and eliminates the micro-stutter caused by DVFS ramp-up delays.
-        // Note: if FSR downscale is ALSO active, the game is already in CUSTOM mode via Feature 1
-        // so FPSGO performance mode is applied separately here — both coexist safely.
-        if (isFpsgoLocked && packageName != null && !packageName.isEmpty()
-                && !isDownscaleActive /* custom mode already set by Feature 1 */) {
-            applyFpsgoPerformanceMode(packageName);
-        }
-
-        // --- Feature 3: MediaTek HyperEngine & DuraSpeed Boost ---
-        if (isHyperEngineActive) {
-            setHyperEngineBoostActive(context, true);
-        }
-
-        // Ensure HUD starts docked to the edge tab so it never obscures game controls
-        context.getSharedPreferences(OverlayService.PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean("is_minimized_to_edge", true).apply();
-        if (OverlayService.activeInstance != null) {
-            try {
-                OverlayService.activeInstance.minimizeHudToEdge();
-            } catch (Exception ignored) {}
-        }
-
-        Intent serviceIntent = new Intent(context, OverlayService.class);
-        serviceIntent.setAction(OverlayService.ACTION_START);
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            context.startForegroundService(serviceIntent);
-        } else {
-            context.startService(serviceIntent);
-        }
-
+    public static void launchGameWithTurbo(Context context, String packageName, Runnable applyProfile) {
+        var restorer = com.rk.lavadashboard.service.GameExitStateRestorer.getInstance();
         try {
-            com.rk.lavadashboard.service.GameExitStateRestorer.getInstance().onGameSessionStarted(context, packageName, true);
             Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(packageName);
-            if (launchIntent != null) {
+            if (launchIntent == null) {
+                Toast.makeText(context, "Game is unavailable", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            restorer.onGameSessionStarted(context, packageName, false);
+            try {
+                if (applyProfile == null) setMode(context, MODE_TURBO);
+                else applyProfile.run();
+
+                context.getSharedPreferences(OverlayService.PREFS, Context.MODE_PRIVATE).edit()
+                        .putBoolean("is_minimized_to_edge", true).apply();
+                if (OverlayService.activeInstance != null) OverlayService.activeInstance.minimizeHudToEdge();
+                Intent serviceIntent = new Intent(context, OverlayService.class);
+                serviceIntent.setAction(OverlayService.ACTION_START);
+                context.startForegroundService(serviceIntent);
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(launchIntent);
+            } catch (RuntimeException e) {
+                restorer.restoreSystemState(context, false);
+                throw e;
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             Toast.makeText(context, "Unable to launch game: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }

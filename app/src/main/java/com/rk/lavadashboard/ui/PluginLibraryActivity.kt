@@ -5,12 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -196,18 +190,6 @@ private val VERIFIED_PLUGINS = listOf(
         scope = "All Games",
         shortDesc = "Matches display Hz to frame pacing.",
         fullDesc = "Synchronizes refresh rate (60/90/120Hz) with GameManager frame caps (exact divisors like 45 FPS @ 90Hz) to eliminate 3:2 frame judder."
-    ),
-    GamePluginSpec(
-        id = "net_shield",
-        title = "Net Shield",
-        glyph = "⇅",
-        prefKey = AppConfigStore.KEY_BG_NET_SHIELD,
-        defaultEnabled = false,
-        tierLabel = "SHIZUKU UID 2000",
-        requiresElevated = true,
-        scope = "Online Multi",
-        shortDesc = "Restricts background data via netpolicy.",
-        fullDesc = "Activates Android's verified cmd netpolicy background data restriction during online matches to prevent background sync ping spikes."
     )
 )
 
@@ -223,34 +205,16 @@ private fun PluginLibraryScreen(
     val fontMode = remember { ThemeManager.getFontMode(context) }
     val rgbSpeedMs = remember { ThemeManager.getRgbCycleDurationMs(context) }
 
-    val isRgb = themeMode == ThemeManager.THEME_RGB
-    val infiniteTransition = rememberInfiniteTransition(label = "pluginRgb")
-    val rgbHue by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = rgbSpeedMs.coerceIn(1200, 12000), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pluginRgbHue"
-    )
-
-    val bgColor = Color(ThemeManager.getBackgroundColor(context))
-    val surfaceColor = Color(ThemeManager.getSurfaceColor(context))
-    val cardColor = Color(ThemeManager.getCardBackgroundColor(context))
-    val borderColor = Color(ThemeManager.getCardBorderColor(context))
-    val textPrimary = Color(ThemeManager.getTextPrimary(context))
-    val textSecondary = Color(ThemeManager.getTextSecondary(context))
-    val accentColor = if (isRgb) Color(ThemeManager.getRgbSpectrumColor(rgbHue)) else Color(ThemeManager.getAccentColor(context))
-    val secondaryAccent = if (isRgb) Color(ThemeManager.getRgbSpectrumColor(rgbHue + 120f)) else Color(ThemeManager.getAccentSecondary(context))
-
-    val fontFamily = remember(fontMode) {
-        when (fontMode) {
-            ThemeManager.FONT_MONO -> FontFamily.Monospace
-            ThemeManager.FONT_SERIF -> FontFamily.Serif
-            else -> FontFamily.SansSerif
-        }
-    }
+    val theme = lavaComposeTheme(themeMode, fontMode, rgbSpeedMs)
+    val bgColor = theme.background
+    val surfaceColor = theme.surface
+    val cardColor = theme.card
+    val borderColor = theme.border
+    val textPrimary = theme.textPrimary
+    val textSecondary = theme.textSecondary
+    val accentColor = theme.accent
+    val secondaryAccent = theme.secondaryAccent
+    val fontFamily = theme.fontFamily
 
     var selectedIndex by remember { mutableIntStateOf(0) }
     val toggleStates = remember {

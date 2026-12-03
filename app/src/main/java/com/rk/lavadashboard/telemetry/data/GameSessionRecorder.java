@@ -107,6 +107,7 @@ public class GameSessionRecorder {
         float battTemp = batteryTempC > 0 ? batteryTempC : 0f;
         float powerWatts = m.powerWatts;
         int thermalStatus = m.thermalStatus;
+        Long gamePssKb = m.gamePssKb;
 
         if (sampledFps > 0) {
             sessionFpsList.add(sampledFps);
@@ -148,6 +149,7 @@ public class GameSessionRecorder {
             s.batteryTemp = fBatt;
             s.powerWatts = fWatts;
             s.thermalStatus = fTherm;
+            s.gamePssKb = gamePssKb;
 
             dao.insertSample(s);
         });

@@ -20,14 +20,20 @@ public final class AppConfigStore {
     public static final String KEY_LAUNCH_ANIM = "feat_launch_anim";
     public static final String KEY_AUTO_BRIGHTNESS_LOCK = "feat_auto_brightness_lock";
     public static final String KEY_AUTO_RESTORE_EXIT = "feat_auto_restore_exit";
+    public static final String KEY_MINI_STATS_STRIP = "feat_mini_stats_strip";
+    public static final String KEY_MINI_STATS_X = "mini_stats_x";
+    public static final String KEY_MINI_STATS_Y = "mini_stats_y";
 
     // Tier 2 Shizuku / ADB Features (Verified on Lava Play Ultra 5G Android 16)
     public static final String KEY_BG_NET_SHIELD = "feat_bg_net_shield";
     public static final String KEY_RENDER_SCALE = "feat_render_scale";
+    public static final String KEY_RENDER_SCALE_PCT = "feat_render_scale_pct";
     public static final String KEY_FPS_CAP = "feat_fps_cap";
+    public static final String KEY_FPS_CAP_VALUE = "feat_fps_cap_value";
 
     // Game Space Customization
     public static final String KEY_DEFAULT_SPACE_MODE = "space_default_mode"; // 0 = Reactor, 1 = 3D Carousel
+    public static final String KEY_OVERLAY_STYLE = "space_overlay_style"; // 0 = Tactical Blade, 1 = Dual-Wing Cockpit
     public static final String KEY_REACTOR_CARD_COUNT = "space_reactor_cards"; // 2 or 3
     public static final String KEY_HAPTICS_ENABLED = "space_haptics_enabled";
     public static final String KEY_BG_GRID_ENABLED = "space_bg_grid_enabled";
@@ -38,6 +44,9 @@ public final class AppConfigStore {
     // Configurable Update Endpoint (GitHub Releases JSON or custom endpoint)
     public static final String KEY_UPDATE_URL = "app_update_endpoint_url";
 
+    // First-Launch Setup Checklist
+    public static final String KEY_SETUP_COMPLETED = "onboarding_setup_completed";
+
     private AppConfigStore() {}
 
     private static SharedPreferences prefs(Context context) {
@@ -46,7 +55,12 @@ public final class AppConfigStore {
 
     public static boolean getBoolean(Context context, String key, boolean defaultValue) {
         if (context == null) return defaultValue;
-        return prefs(context).getBoolean(key, defaultValue);
+        try {
+            return prefs(context).getBoolean(key, defaultValue);
+        } catch (ClassCastException e) {
+            prefs(context).edit().remove(key).apply();
+            return defaultValue;
+        }
     }
 
     public static void setBoolean(Context context, String key, boolean value) {
@@ -56,7 +70,12 @@ public final class AppConfigStore {
 
     public static int getInt(Context context, String key, int defaultValue) {
         if (context == null) return defaultValue;
-        return prefs(context).getInt(key, defaultValue);
+        try {
+            return prefs(context).getInt(key, defaultValue);
+        } catch (ClassCastException e) {
+            prefs(context).edit().remove(key).apply();
+            return defaultValue;
+        }
     }
 
     public static void setInt(Context context, String key, int value) {

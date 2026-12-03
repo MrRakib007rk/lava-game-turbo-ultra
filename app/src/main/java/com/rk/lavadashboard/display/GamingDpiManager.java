@@ -44,24 +44,61 @@ public class GamingDpiManager {
         return prefs.getInt(KEY_SELECTED_DPI, DEFAULT_DPI);
     }
 
+    public record DensityState(int physicalDpi, Integer overrideDpi) {}
+
+    public static DensityState readDensityState(Context context) {
+        PrivilegeManager pm = PrivilegeManager.getInstance(context);
+        if (!pm.isElevated()) return null;
+        String result = pm.executeShellCommand("wm density");
+        if (result == null) return null;
+        java.util.regex.Matcher physical = java.util.regex.Pattern
+                .compile("(?m)^Physical density: ([0-9]{1,5})\\s*$").matcher(result);
+        if (!physical.find()) return null;
+        java.util.regex.Matcher override = java.util.regex.Pattern
+                .compile("(?m)^Override density: ([0-9]{1,5})\\s*$").matcher(result);
+        return new DensityState(Integer.parseInt(physical.group(1)),
+                override.find() ? Integer.valueOf(override.group(1)) : null);
+    }
+
+    public static boolean restoreDensity(Context context, DensityState target) {
+        PrivilegeManager pm = PrivilegeManager.getInstance(context);
+        if (!pm.isElevated()) return false;
+        pm.executeShellCommand(target.overrideDpi() == null
+                ? "wm density reset" : "wm density " + target.overrideDpi());
+        if (!target.equals(readDensityState(context))) return false;
+        saveDpi(context, target.overrideDpi() == null ? target.physicalDpi() : target.overrideDpi());
+        return true;
+    }
+
+    private static void saveDpi(Context context, int dpi) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_SELECTED_DPI, dpi).apply();
+    }
+
     public static void applyDpi(Context context, int targetDpi) {
         int clamped = Math.max(280, Math.min(600, targetDpi));
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putInt(KEY_SELECTED_DPI, clamped)
-                .apply();
-
         PrivilegeManager pm = PrivilegeManager.getInstance(context);
         if (!pm.isElevated()) {
+            saveDpi(context, clamped);
             Toast.makeText(context, "Saved " + clamped + " DPI (Connect Shizuku/ADB to apply live)", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (clamped == DEFAULT_DPI) {
-            pm.executeShellCommand("wm density reset");
-            Toast.makeText(context, "Display DPI reset to native (" + DEFAULT_DPI + ")", Toast.LENGTH_SHORT).show();
-        } else {
-            pm.executeShellCommand("wm density " + clamped);
-            Toast.makeText(context, "Gaming DPI applied: " + clamped + " (" + getDpiDescription(clamped) + ")", Toast.LENGTH_SHORT).show();
+        com.rk.lavadashboard.service.GameExitStateRestorer restorer =
+                com.rk.lavadashboard.service.GameExitStateRestorer.getInstance();
+        synchronized (restorer) {
+            DensityState before = readDensityState(context);
+            if (before == null) {
+                Toast.makeText(context, "Could not read current display density", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            DensityState target = new DensityState(before.physicalDpi(), clamped == DEFAULT_DPI ? null : clamped);
+            if (!restoreDensity(context, target)) {
+                Toast.makeText(context, "Could not verify display density change", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            restorer.recordDensityChange(context, before, target);
+            Toast.makeText(context, "Display density applied: " + getActiveDpi(context) + " DPI",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -317,7 +354,11 @@ public class GamingDpiManager {
         root.setScaleY(0.92f);
         root.setAlpha(0f);
         try {
-            dialog.show();
+            if (context instanceof com.rk.lavadashboard.OverlayService) {
+                ((com.rk.lavadashboard.OverlayService) context).showOwnedDialog(dialog);
+            } else {
+                dialog.show();
+            }
         } catch (Throwable ignored) {}
 
         root.animate().alpha(1f).setDuration(180).start();

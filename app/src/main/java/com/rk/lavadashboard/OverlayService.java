@@ -40,18 +40,32 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.media.AudioManager;
+import android.media.MediaScannerConnection;
 import android.net.TrafficStats;
-import android.provider.Settings;
+import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.VibratorManager;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.rk.lavadashboard.audio.EsportsAudioEngine;
+import com.rk.lavadashboard.benchmark.BenchmarkCardRenderer;
+import com.rk.lavadashboard.benchmark.SessionBenchmarkRecorder;
 import com.rk.lavadashboard.display.GamingDpiManager;
+import com.rk.lavadashboard.gameprofile.SmartTuningAnalyzer;
 import com.rk.lavadashboard.service.GameExitStateRestorer;
 import com.rk.lavadashboard.ui.ThemeManager;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 import com.rk.lavadashboard.ui.AppConfigStore;
+import com.rk.lavadashboard.ui.CrosshairConfig;
+import com.rk.lavadashboard.ui.CrosshairOverlayView;
+import com.rk.lavadashboard.ui.CrosshairPrefs;
 import com.rk.lavadashboard.ui.DualWingCockpitView;
+import com.rk.lavadashboard.ui.MiniStatsStripView;
+import com.rk.lavadashboard.ui.TacticalBladeOverlayView;
 import com.rk.lavadashboard.ui.PluginLibraryActivity;
 import com.rk.lavadashboard.ui.SettingsActivity;
 
@@ -60,6 +74,7 @@ import java.io.File;
 import java.io.FileReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.Set;
 import java.util.Locale;
 
 public class OverlayService extends Service {
@@ -71,15 +86,16 @@ public class OverlayService extends Service {
     public static final String ACTION_TOGGLE_BROWSER = "com.rk.lavadashboard.TOGGLE_BROWSER";
     public static final String ACTION_CYCLE_PERF_MODE = "com.rk.lavadashboard.CYCLE_PERF_MODE";
     public static final String ACTION_START_BENCHMARK = "com.rk.lavadashboard.START_BENCHMARK";
+    public static final String ACTION_DISMISS_COCKPIT = "com.rk.lavadashboard.DISMISS_COCKPIT";
 
     private static final String CHANNEL = "game_turbo_channel";
     public static final String PREFS = "lava_hud_prefs";
 
     public static volatile boolean isRunning = false;
-    public static volatile boolean isTouchLocked = false;
-    public static volatile boolean isCrosshairActive = false;
-    public static volatile boolean isNotesActive = false;
-    public static volatile boolean isBrowserActive = false;
+    public static final AtomicBoolean isTouchLocked = new AtomicBoolean(false);
+    public static final AtomicBoolean isCrosshairActive = new AtomicBoolean(false);
+    public static final AtomicBoolean isNotesActive = new AtomicBoolean(false);
+    public static final AtomicBoolean isBrowserActive = new AtomicBoolean(false);
     public static volatile OverlayService activeInstance;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -91,7 +107,6 @@ public class OverlayService extends Service {
     private LinearLayout panel;
     private LinearLayout edgeHandleView;
     private TextView edgeHandleFpsText;
-    private TextView edgeHandleChevron;
     private View edgeHandleStatusDot;
     private boolean isMinimizedToEdge = false;
     private boolean isDockedOnRightEdge = false;
@@ -119,7 +134,8 @@ public class OverlayService extends Service {
     private TextView btnClose;
 
     // Crosshair Window
-    private CrosshairView crosshairView;
+    private CrosshairOverlayView crosshairView;
+    private String lastCrosshairPkg = null;
     private WindowManager.LayoutParams crosshairParams;
 
     // Floating Notes Window
@@ -130,10 +146,40 @@ public class OverlayService extends Service {
     private FloatingBrowserView browserView;
     private WindowManager.LayoutParams browserParams;
 
-    // RedMagic Dual-Wing In-Game Cockpit Window
+    // In-Game Overlay Drawer (Tactical Side-Blade / Dual-Wing Cockpit)
     private DualWingCockpitView dualWingCockpitView;
+    private TacticalBladeOverlayView tacticalBladeView;
+    private MiniStatsStripView miniStatsStripView;
+    private WindowManager.LayoutParams miniStatsParams;
+    private final java.util.List<View> attachedCockpits = new java.util.ArrayList<>();
+    private boolean screenReceiverRegistered = false;
+    private final BroadcastReceiver screenStateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                if (bgHandler != null) bgHandler.removeCallbacks(refreshTask);
+                dismissDualWingCockpit();
+                hideMiniStatsStrip();
+            } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                if (isRunning && bgHandler != null) {
+                    bgHandler.removeCallbacks(refreshTask);
+                    bgHandler.post(refreshTask);
+                }
+                if (isRunning && AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MINI_STATS_STRIP, false)) {
+                    showMiniStatsStrip();
+                }
+            }
+        }
+    };
+    private long lastCockpitToggleMs = 0L;
     private WindowManager.LayoutParams cockpitParams;
     private volatile String cachedCpuGhz = "-- GHz";
+    private volatile float cachedBigGhz = -1f;
+    private volatile float cachedLittleGhz = -1f;
+    private volatile String cachedDualCpuCompact = "-- GHz";
+    private volatile String cachedGpuClock = "--";
     private long lastRxBytes = 0L;
     private long lastNetSampleMs = 0L;
     private String cachedNetSpeed = "0 KB/s";
@@ -153,18 +199,21 @@ public class OverlayService extends Service {
     private volatile int batteryLevel = -1;
     private volatile int batteryTempTenths = -1;
     private volatile int batteryVoltageMv = -1;
-    private volatile int batteryHealth = BatteryManager.BATTERY_HEALTH_UNKNOWN;
     private volatile int batteryCurrentMa = 0;
 
     private volatile int pingMs = -1;
-    private volatile int prevPingMs = -1;
     private volatile int pingJitterMs = 0;
     private int pingTick = 0;
     private boolean receiverRegistered = false;
     private boolean thermalWarningTriggered = false;
     private volatile String lastActiveGame = "In-Game";
     private volatile String lastActivePkg = null;
+    private AlertDialog threadMonitorDialog;
     private int outOfGameSeconds = 0;
+    private int sessionOutOfGameSeconds = 0;
+    private long lastAdpfPollMs = 0L;
+    private SmartTuningAnalyzer.ThermalHeadroomStatus cachedAdpfStatus = null;
+    private Integer savedRingerMode = null;
 
     private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
         @Override
@@ -196,7 +245,6 @@ public class OverlayService extends Service {
             }
             batteryTempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
             batteryVoltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
-            batteryHealth = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN);
         }
     };
 
@@ -219,20 +267,86 @@ public class OverlayService extends Service {
         }
     }
 
+    private HandlerThread fpsThread;
+    private Handler fpsHandler;
+    private TelemetrySnapshot displayedSnapshot;
+    private int fastFps = -1;
+    private final Runnable expireFastFps = () -> renderFastFps(-1);
+    private final java.util.Set<android.app.Dialog> ownedDialogs = new java.util.HashSet<>();
+
+    public void showOwnedDialog(android.app.Dialog dialog) {
+        if (!isRunning) return;
+        dialog.show();
+        ownedDialogs.add(dialog);
+        dialog.setOnDismissListener(d -> ownedDialogs.remove(dialog));
+    }
+
+    private void startFastFps() {
+        fpsThread = new HandlerThread("GameTurboFps");
+        fpsThread.start();
+        Handler worker = new Handler(fpsThread.getLooper());
+        fpsHandler = worker;
+        com.rk.lavadashboard.telemetry.engine.SurfaceFlingerFpsMonitor monitor =
+                new com.rk.lavadashboard.telemetry.engine.SurfaceFlingerFpsMonitor(this, PrivilegeManager.getInstance(this));
+        worker.post(new Runnable() {
+            @Override public void run() {
+                long start = android.os.SystemClock.uptimeMillis();
+                int value;
+                try {
+                    value = monitor.sampleFps(500_000_000L).fps;
+                } catch (RuntimeException e) {
+                    value = -1;
+                }
+                final int fps = value;
+                mainHandler.post(() -> {
+                    if (fpsHandler == worker && isRunning) {
+                        renderFastFps(android.os.SystemClock.uptimeMillis() - start <= 750L ? fps : -1);
+                        mainHandler.removeCallbacks(expireFastFps);
+                        mainHandler.postAtTime(expireFastFps, start + 750L);
+                    }
+                });
+                worker.postAtTime(this, Math.max(start + 250L, android.os.SystemClock.uptimeMillis()));
+            }
+        });
+    }
+
+    private void renderFastFps(int fps) {
+        fastFps = fps;
+        TelemetrySnapshot snap = displayedSnapshot;
+        if (snap == null) return;
+        String value = fps > 0 ? String.valueOf(fps) : "--";
+        if (edgeHandleFpsText != null) edgeHandleFpsText.setText(fps > 0 ? value : "--");
+        if (expanded && metricsView != null) {
+            String body = snap.fullText;
+            if (body.startsWith("GAME FPS")) body = body.substring(body.indexOf('\n') + 1);
+            metricsView.setText("GAME FPS   " + value + "\n" + body);
+        } else if (!expanded && headerText != null) {
+            int separator = snap.miniText.indexOf("   ");
+            String suffix = separator >= 0 ? snap.miniText.substring(separator) : "";
+            String warning = snap.throttleWarningMsg == null ? ""
+                    : snap.isThermalOverheat ? "  [HOT]" : "  [THROTTLE RISK]";
+            headerText.setText("FPS\u00a0" + value + suffix + warning);
+        }
+        if (dualWingCockpitView != null) dualWingCockpitView.updateFps(fps);
+        if (tacticalBladeView != null) tacticalBladeView.updateFps(fps);
+    }
+
     private final Runnable refreshTask = new Runnable() {
         @Override
         public void run() {
             if (!isRunning) return;
-            final TelemetrySnapshot snap = sampleTelemetry();
-            mainHandler.post(() -> updateOverlayUi(snap));
+            try {
+                final TelemetrySnapshot snap = sampleTelemetry();
+                mainHandler.post(() -> updateOverlayUi(snap));
 
-            // Phase 6B: Evaluate foreground package for automatic state restoration on game exit
-            if (lastActivePkg != null && !lastActivePkg.isEmpty()) {
+                // Phase 6B: Evaluate foreground package for automatic state restoration on game exit
                 GameExitStateRestorer.getInstance().evaluateForegroundState(OverlayService.this, lastActivePkg);
-            }
-
-            if (bgHandler != null) {
-                bgHandler.postDelayed(this, 1000);
+            } catch (Throwable t) {
+                android.util.Log.e("OverlayService", "telemetry tick error", t);
+            } finally {
+                if (isRunning && bgHandler != null) {
+                    bgHandler.postDelayed(this, 1000L);
+                }
             }
         }
     };
@@ -240,6 +354,9 @@ public class OverlayService extends Service {
     private static class TelemetrySnapshot {
         String fullText;
         String miniText;
+        String cpuUsage = "--";
+        String gpuUsage = "--";
+        String ramUsage = "--";
         int statusColor;
         boolean isThermalOverheat;
         boolean isEarlyThrottleRisk;
@@ -248,6 +365,7 @@ public class OverlayService extends Service {
         boolean hasTrueFps = false;
         int displayHz = 120;
         float currentTempC = 0f;
+        int batteryLevel = 0;
         float cpuTempC = 0f;
         float gpuTempC = 0f;
     }
@@ -257,10 +375,10 @@ public class OverlayService extends Service {
         super.onCreate();
         activeInstance = this;
         isRunning = true;
-        isTouchLocked = false;
-        isCrosshairActive = false;
-        isNotesActive = false;
-        isBrowserActive = false;
+        isTouchLocked.set(false);
+        isCrosshairActive.set(false);
+        isNotesActive.set(false);
+        isBrowserActive.set(false);
 
         PerformanceGovernor.init(this);
         NetworkGovernor.init(this);
@@ -285,12 +403,17 @@ public class OverlayService extends Service {
             IntentFilter filter = new IntentFilter();
             filter.addAction(NotificationBlockerHelper.ACTION_NOTIFICATION_BLOCKED);
             filter.addAction(NotificationBlockerHelper.ACTION_BLOCKER_SETTINGS_CHANGED);
-            if (Build.VERSION.SDK_INT >= 34) {
-                registerReceiver(blockerReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(blockerReceiver, filter);
-            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                    this, blockerReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
             blockerReceiverRegistered = true;
+        } catch (Exception ignored) {}
+
+        try {
+            IntentFilter screenFilter = new IntentFilter();
+            screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+            screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+            registerReceiver(screenStateReceiver, screenFilter);
+            screenReceiverRegistered = true;
         } catch (Exception ignored) {}
 
         startChoreographer();
@@ -332,12 +455,18 @@ public class OverlayService extends Service {
             float temp = batteryTempTenths > 0 ? batteryTempTenths / 10.0f : 36.0f;
             toggleBenchmark(currentUiFps, temp, lastActiveGame);
             return START_STICKY;
+        } else if (ACTION_DISMISS_COCKPIT.equals(action)) {
+            dismissDualWingCockpit();
+            return START_STICKY;
         }
 
         startForegroundWithNotification();
 
         if (overlay == null) {
             showOverlay();
+        }
+        if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_STRIP, false)) {
+            showMiniStatsStrip();
         }
         if (bgHandler != null) {
             bgHandler.removeCallbacks(refreshTask);
@@ -357,13 +486,14 @@ public class OverlayService extends Service {
 
     private void toggleTouchLock() {
         if (overlay == null || overlayParams == null) return;
-        isTouchLocked = !isTouchLocked;
-        if (isTouchLocked) {
+        boolean locked = !isTouchLocked.get();
+        isTouchLocked.set(locked);
+        if (locked) {
             overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             }
             overlay.setAlpha(0.78f);
@@ -373,7 +503,7 @@ public class OverlayService extends Service {
             overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             }
             overlay.setAlpha(1.0f);
@@ -383,44 +513,46 @@ public class OverlayService extends Service {
         try {
             windowManager.updateViewLayout(overlay, overlayParams);
         } catch (Exception ignored) {}
+        if (miniStatsStripView != null) {
+            miniStatsStripView.setLocked(locked);
+        }
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) nm.notify(7, buildNotification());
     }
 
     public void toggleCrosshair() {
-        isCrosshairActive = !isCrosshairActive;
-        if (isCrosshairActive) {
+        boolean active = !isCrosshairActive.get();
+        isCrosshairActive.set(active);
+        if (active) {
             showCrosshair();
-            Toast.makeText(this, "Custom Crosshair: ACTIVE", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Crosshair ON (Long-press to calibrate)", Toast.LENGTH_SHORT).show();
         } else {
             hideCrosshair();
             Toast.makeText(this, "Custom Crosshair: OFF", Toast.LENGTH_SHORT).show();
         }
         updateFooterControlsState();
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean("crosshair_enabled", isCrosshairActive).apply();
+                .putBoolean("crosshair_enabled", active).apply();
     }
 
     private void showCrosshair() {
         if (crosshairView != null) return;
-        crosshairView = new CrosshairView(this);
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        crosshairView.setStyle(prefs.getInt("crosshair_style", CrosshairView.STYLE_CROSS));
-        crosshairView.setColor(prefs.getInt("crosshair_color", 0xFF00E676));
-        crosshairView.setSizeDp(prefs.getFloat("crosshair_size", 24f));
+        lastCrosshairPkg = lastActivePkg;
+        crosshairView = new CrosshairOverlayView(this);
+        crosshairView.applyConfig(CrosshairPrefs.load(this, lastActivePkg));
 
         crosshairParams = new WindowManager.LayoutParams(
-                dp(52), dp(52),
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         crosshairParams.gravity = Gravity.CENTER;
         try {
             windowManager.addView(crosshairView, crosshairParams);
-            isCrosshairActive = true;
+            isCrosshairActive.set(true);
         } catch (Exception ignored) {}
     }
 
@@ -430,13 +562,20 @@ public class OverlayService extends Service {
                 windowManager.removeView(crosshairView);
             } catch (Exception ignored) {}
             crosshairView = null;
-            isCrosshairActive = false;
+            isCrosshairActive.set(false);
+        }
+    }
+
+    public void applyLiveCrosshairConfig(CrosshairConfig cfg) {
+        if (crosshairView != null && cfg != null) {
+            crosshairView.applyConfig(cfg);
         }
     }
 
     public void toggleNotes() {
-        isNotesActive = !isNotesActive;
-        if (isNotesActive) {
+        boolean active = !isNotesActive.get();
+        isNotesActive.set(active);
+        if (active) {
             showNotes();
         } else {
             hideNotes();
@@ -463,7 +602,7 @@ public class OverlayService extends Service {
         notesView = new FloatingNotesView(this, windowManager, notesParams, () -> toggleNotes());
         try {
             windowManager.addView(notesView, notesParams);
-            isNotesActive = true;
+            isNotesActive.set(true);
         } catch (Exception ignored) {}
     }
 
@@ -473,13 +612,14 @@ public class OverlayService extends Service {
                 windowManager.removeView(notesView);
             } catch (Exception ignored) {}
             notesView = null;
-            isNotesActive = false;
+            isNotesActive.set(false);
         }
     }
 
     public void toggleBrowser() {
-        isBrowserActive = !isBrowserActive;
-        if (isBrowserActive) {
+        boolean active = !isBrowserActive.get();
+        isBrowserActive.set(active);
+        if (active) {
             showBrowser();
         } else {
             hideBrowser();
@@ -506,7 +646,7 @@ public class OverlayService extends Service {
         browserView = new FloatingBrowserView(this, windowManager, browserParams, this::toggleBrowser);
         try {
             windowManager.addView(browserView, browserParams);
-            isBrowserActive = true;
+            isBrowserActive.set(true);
         } catch (Exception ignored) {}
     }
 
@@ -517,18 +657,21 @@ public class OverlayService extends Service {
                 browserView.cleanup();
             } catch (Exception ignored) {}
             browserView = null;
-            isBrowserActive = false;
+            isBrowserActive.set(false);
         }
     }
 
     private void toggleBenchmark(int currentFps, float tempC, String game) {
         if (BenchmarkEngine.isRecording()) {
             BenchmarkEngine.stopAndGenerateReport(this, tempC, batteryLevel);
+            SessionBenchmarkRecorder.finishSession(batteryLevel);
             try {
                 com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).stopSession(this, tempC, batteryLevel);
             } catch (Throwable ignored) {}
             Toast.makeText(this, " Game Session Finished! Report Saved.", Toast.LENGTH_SHORT).show();
         } else {
+            String sessPkg = (lastActivePkg != null && !lastActivePkg.isEmpty()) ? lastActivePkg : game;
+            SessionBenchmarkRecorder.startSession(sessPkg, game, batteryLevel, tempC);
             try {
                 com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).startSession(this, game, tempC, batteryLevel);
             } catch (Throwable ignored) {}
@@ -540,19 +683,96 @@ public class OverlayService extends Service {
         updateFooterControlsState();
     }
 
+    private void showThreadMonitor(String pkg) {
+        if (threadMonitorDialog != null) return;
+        if (pkg == null || !pkg.matches("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) {
+            Toast.makeText(this, "No active game detected", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(
+                this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        Context dialogContext = builder.getContext();
+        LinearLayout content = new LinearLayout(dialogContext);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(24), dp(8), dp(24), 0);
+
+        TextView packageHeader = new TextView(dialogContext);
+        packageHeader.setTextAppearance(android.R.style.TextAppearance_Material_Body2);
+        packageHeader.setText(pkg);
+        packageHeader.setPadding(0, 0, 0, dp(8));
+        content.addView(packageHeader, LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+
+        TextView threadRows = new TextView(dialogContext);
+        threadRows.setTextAppearance(android.R.style.TextAppearance_Material_Body1);
+        threadRows.setText("Sampling threads…");
+        ScrollView scroll = new ScrollView(dialogContext);
+        scroll.addView(threadRows, ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT);
+        // Bound the scroll area so refreshed rows cannot push the header or Close offscreen.
+        int rowsHeight = Math.min(dp(220), getResources().getDisplayMetrics().heightPixels / 3);
+        content.addView(scroll, LinearLayout.LayoutParams.MATCH_PARENT, rowsHeight);
+
+        AlertDialog dialog = builder.setTitle("Game threads")
+                .setView(content)
+                .setPositiveButton("Close", null)
+                .create();
+        android.view.Window window = dialog.getWindow();
+        if (window == null) return;
+        window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        dialog.setOnDismissListener(ignored -> {
+            if (threadMonitorDialog == dialog) threadMonitorDialog = null;
+        });
+        try {
+            dialog.show();
+            threadMonitorDialog = dialog;
+            sampleGameThreads(dialog, pkg, threadRows);
+        } catch (WindowManager.BadTokenException e) {
+            Toast.makeText(this, "Overlay permission unavailable", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void sampleGameThreads(AlertDialog dialog, String pkg, TextView threadRows) {
+        if (threadMonitorDialog != dialog || !dialog.isShowing()) return;
+        new Thread(() -> {
+            String report = "Connect Shizuku or an elevated shell to read game threads.";
+            try {
+                PrivilegeManager privileges = PrivilegeManager.getInstance(this);
+                if (privileges.isElevated()) {
+                    String raw = privileges.executeShellCommand(
+                            "pids=$(pidof " + pkg + "); set -- $pids; "
+                            + "[ -n \"$1\" ] && top -H -b -d 1 -n 2 -m 8 -s 2 -p \"$1\" -o TID,%CPU,CMD");
+                    StringBuilder rows = new StringBuilder();
+                    if (raw != null) {
+                        for (String line : raw.split("\\R")) {
+                            String row = line.trim();
+                            if (row.startsWith("TID")) rows.setLength(0);
+                            if (row.matches("\\d+\\s+\\d+(?:\\.\\d+)?\\s+.+")) rows.append(row).append('\n');
+                        }
+                    }
+                    report = rows.length() == 0 ? "Game thread data unavailable"
+                            : "TID    CPU%    Thread\n" + rows;
+                }
+            } catch (Exception e) {
+                report = "Game thread data unavailable";
+            }
+            String message = report;
+            mainHandler.post(() -> {
+                if (threadMonitorDialog != dialog || !dialog.isShowing()) return;
+                threadRows.setText(message);
+                mainHandler.postDelayed(() -> sampleGameThreads(dialog, pkg, threadRows), 1500L);
+            });
+        }, "game-thread-sampler").start();
+    }
+
     private void showBenchmarkReportDialog(String reportCard) {
         try {
             AlertDialog.Builder builder = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                     .setTitle(" Match Benchmark Results")
                     .setMessage(reportCard)
                     .setPositiveButton("Awesome!", null)
-                    .setNeutralButton("Copy Report", (d, which) -> {
-                        android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        if (cb != null) {
-                            cb.setPrimaryClip(android.content.ClipData.newPlainText("GameTurboBench", reportCard));
-                            Toast.makeText(this, "Copied benchmark card to clipboard!", Toast.LENGTH_SHORT).show();
-                        }
-                    })
+                    .setNeutralButton("Share Card", (d, which) -> BenchmarkCardRenderer.shareLastMatchCard(this))
                     .setNegativeButton("View Graphs", (d, which) -> {
                         long lastId = com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).getLastSavedSessionId();
                         try {
@@ -569,7 +789,7 @@ public class OverlayService extends Service {
             if (dialog.getWindow() != null) {
                 dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
             }
-            dialog.show();
+            showOwnedDialog(dialog);
         } catch (Exception e) {
             Toast.makeText(this, "Benchmark Complete! Check Dashboard app to view report.", Toast.LENGTH_LONG).show();
         }
@@ -577,16 +797,19 @@ public class OverlayService extends Service {
 
     private void updateFooterControlsState() {
         if (btnAim != null) {
-            btnAim.setText(isCrosshairActive ? "[ AIM: ON ]" : "[ AIM ]");
-            btnAim.setTextColor(isCrosshairActive ? 0xFF00E676 : 0xFF80CBC4);
+            boolean aim = isCrosshairActive.get();
+            btnAim.setText(aim ? "[ AIM: ON ]" : "[ AIM ]");
+            btnAim.setTextColor(aim ? 0xFF00E676 : 0xFF80CBC4);
         }
         if (btnNotes != null) {
-            btnNotes.setText(isNotesActive ? "[ NOTE: ON ]" : "[ NOTE ]");
-            btnNotes.setTextColor(isNotesActive ? 0xFF00E5FF : 0xFF90CAF9);
+            boolean notes = isNotesActive.get();
+            btnNotes.setText(notes ? "[ NOTE: ON ]" : "[ NOTE ]");
+            btnNotes.setTextColor(notes ? 0xFF00E5FF : 0xFF90CAF9);
         }
         if (btnWeb != null) {
-            btnWeb.setText(isBrowserActive ? "[ WEB: ON ]" : "[ WEB ]");
-            btnWeb.setTextColor(isBrowserActive ? 0xFFE040FB : 0xFFCE93D8);
+            boolean web = isBrowserActive.get();
+            btnWeb.setText(web ? "[ WEB: ON ]" : "[ WEB ]");
+            btnWeb.setTextColor(web ? 0xFFE040FB : 0xFFCE93D8);
         }
         if (btnMode != null) {
             btnMode.setText("[ " + PerformanceGovernor.getModeLabel() + " ]");
@@ -656,11 +879,7 @@ public class OverlayService extends Service {
     }
 
     private void stopForegroundCompat() {
-        if (Build.VERSION.SDK_INT >= 24) {
-            stopForeground(Service.STOP_FOREGROUND_REMOVE);
-        } else {
-            stopForeground(true);
-        }
+        stopForeground(Service.STOP_FOREGROUND_REMOVE);
     }
 
     private void createChannel() {
@@ -690,25 +909,46 @@ public class OverlayService extends Service {
         PendingIntent piStop = PendingIntent.getService(this, 3, stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        String lockLabel = isTouchLocked ? "Unlock Touch" : "Ghost Lock";
-        String aimLabel = isCrosshairActive ? "Aim: OFF" : "Aim: ON";
-        String subText = isTouchLocked
+        boolean locked = isTouchLocked.get();
+        boolean aim = isCrosshairActive.get();
+        String lockLabel = locked ? "Unlock Touch" : "Ghost Lock";
+        String aimLabel = aim ? "Aim: OFF" : "Aim: ON";
+        String subText = locked
                 ? "Ghost Mode ON (Touch-through active)"
                 : "HUD active • Mode: " + PerformanceGovernor.getModeLabel() + " • Tap actions below";
 
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.app_logo)
                 .setContentTitle("Game Turbo Ultra HUD")
                 .setContentText(subText)
                 .setContentIntent(piOpen)
                 .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_lock_lock, lockLabel, piLock).build())
-                .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_menu_crop, aimLabel, piAim).build())
+                        android.R.drawable.ic_lock_lock, lockLabel, piLock).build());
+
+        if (dualWingCockpitView != null || tacticalBladeView != null) {
+            Intent dismissIntent = new Intent(this, OverlayService.class);
+            dismissIntent.setAction(ACTION_DISMISS_COCKPIT);
+            PendingIntent piDismiss = PendingIntent.getService(this, 4, dismissIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(
+                    android.R.drawable.ic_menu_close_clear_cancel, "Close HUD", piDismiss).build());
+        } else {
+            builder.addAction(new Notification.Action.Builder(
+                    android.R.drawable.ic_menu_crop, aimLabel, piAim).build());
+        }
+
+        return builder
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_menu_close_clear_cancel, "Stop", piStop).build())
                 .setOngoing(true)
                 .build();
+    }
+
+    private void refreshNotification() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) {
+            nm.notify(7, buildNotification());
+        }
     }
 
     private void showOverlay() {
@@ -774,7 +1014,8 @@ public class OverlayService extends Service {
 
         // Telemetry Body
         metricsView = new TextView(this);
-        metricsView.setTextColor(0xFFE2F1F8);
+        metricsView.setTextColor(ThemeManager.isCarbonFibreTheme(this)
+                ? ThemeManager.getTextSecondary(this) : 0xFFE2F1F8);
         metricsView.setTextSize(10.5f);
         metricsView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         metricsView.setLineSpacing(dp(2), 1.0f);
@@ -806,9 +1047,9 @@ public class OverlayService extends Service {
         btnMode = createFooterBtn("[ " + PerformanceGovernor.getModeLabel() + " ]", PerformanceGovernor.getModeColor());
         btnFsr = createFooterBtn("[ " + PerformanceGovernor.getDownscaleLabel() + " ]", PerformanceGovernor.isDownscaleActive ? 0xFF00E5FF : 0xFF78909C);
         btnFpsgo = createFooterBtn("[ " + PerformanceGovernor.getFpsgoLabel() + " ]", PerformanceGovernor.getFpsgoColor());
-        btnAim = createFooterBtn(isCrosshairActive ? "[ AIM: ON ]" : "[ AIM ]", isCrosshairActive ? 0xFF00E676 : 0xFF80CBC4);
-        btnNotes = createFooterBtn(isNotesActive ? "[ NOTE: ON ]" : "[ NOTE ]", isNotesActive ? 0xFF00E5FF : 0xFF90CAF9);
-        btnWeb = createFooterBtn(isBrowserActive ? "[ WEB: ON ]" : "[ WEB ]", isBrowserActive ? 0xFFE040FB : 0xFFCE93D8);
+        btnAim = createFooterBtn(isCrosshairActive.get() ? "[ AIM: ON ]" : "[ AIM ]", isCrosshairActive.get() ? 0xFF00E676 : 0xFF80CBC4);
+        btnNotes = createFooterBtn(isNotesActive.get() ? "[ NOTE: ON ]" : "[ NOTE ]", isNotesActive.get() ? 0xFF00E5FF : 0xFF90CAF9);
+        btnWeb = createFooterBtn(isBrowserActive.get() ? "[ WEB: ON ]" : "[ WEB ]", isBrowserActive.get() ? 0xFFE040FB : 0xFFCE93D8);
         btnDnd = createFooterBtn(getDndButtonLabel(), getDndButtonColor());
         btnSteps = createFooterBtn("[ STEPS: OFF ]", 0xFFFF7043);
 
@@ -860,7 +1101,7 @@ public class OverlayService extends Service {
             }
             if (expanded) {
                 metricsView.setVisibility(View.VISIBLE);
-                footerControls.setVisibility(isTouchLocked ? View.GONE : View.VISIBLE);
+                footerControls.setVisibility(isTouchLocked.get() ? View.GONE : View.VISIBLE);
                 headerText.setText("LAVA TURBO HUD  •  −");
             } else {
                 metricsView.setVisibility(View.GONE);
@@ -925,7 +1166,7 @@ public class OverlayService extends Service {
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (overlayParams == null || isTouchLocked) return false;
+                if (overlayParams == null || isTouchLocked.get()) return false;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         downX = event.getRawX();
@@ -978,8 +1219,8 @@ public class OverlayService extends Service {
         edgeHandleView = new LinearLayout(this);
         edgeHandleView.setOrientation(LinearLayout.VERTICAL);
         edgeHandleView.setGravity(Gravity.CENTER);
-        edgeHandleView.setMinimumWidth(dp(30));
-        edgeHandleView.setPadding(dp(4), dp(8), dp(4), dp(8));
+        edgeHandleView.setMinimumWidth(dp(40));
+        edgeHandleView.setPadding(dp(5), dp(6), dp(5), dp(6));
 
         edgeHandleStatusDot = new View(this);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
@@ -989,22 +1230,24 @@ public class OverlayService extends Service {
         edgeHandleView.addView(edgeHandleStatusDot);
 
         edgeHandleFpsText = new TextView(this);
-        edgeHandleFpsText.setText("120");
+        edgeHandleFpsText.setText("--");
         edgeHandleFpsText.setTextColor(0xFFE2F1F8);
-        edgeHandleFpsText.setTextSize(9.5f);
+        edgeHandleFpsText.setTextSize(11f);
         edgeHandleFpsText.setMaxLines(1);
         edgeHandleFpsText.setSingleLine(true);
         edgeHandleFpsText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         edgeHandleFpsText.setGravity(Gravity.CENTER);
         edgeHandleView.addView(edgeHandleFpsText);
 
-        edgeHandleChevron = new TextView(this);
-        edgeHandleChevron.setText("›");
-        edgeHandleChevron.setTextColor(0xFFFF1744);
-        edgeHandleChevron.setTextSize(14f);
-        edgeHandleChevron.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        edgeHandleChevron.setGravity(Gravity.CENTER);
-        edgeHandleView.addView(edgeHandleChevron);
+        TextView edgeHandleFpsLabel = new TextView(this);
+        edgeHandleFpsLabel.setText("FPS");
+        edgeHandleFpsLabel.setTextColor(0xFF80A0B0);
+        edgeHandleFpsLabel.setTextSize(7f);
+        edgeHandleFpsLabel.setMaxLines(1);
+        edgeHandleFpsLabel.setSingleLine(true);
+        edgeHandleFpsLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        edgeHandleFpsLabel.setGravity(Gravity.CENTER);
+        edgeHandleView.addView(edgeHandleFpsLabel);
 
         updateEdgeHandleAppearance(0xFFFF1744);
 
@@ -1012,16 +1255,18 @@ public class OverlayService extends Service {
             private float startX, startY;
             private int initY;
             private boolean isDraggingY;
+            private boolean expandedThisGesture;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (overlayParams == null || isTouchLocked) return false;
+                if (overlayParams == null || isTouchLocked.get()) return false;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         startX = event.getRawX();
                         startY = event.getRawY();
                         initY = overlayParams.y;
                         isDraggingY = false;
+                        expandedThisGesture = false;
                         return true;
 
                     case MotionEvent.ACTION_MOVE:
@@ -1042,7 +1287,8 @@ public class OverlayService extends Service {
                         }
 
                         boolean pulledInward = isDockedOnRightEdge ? (dx < -dp(22)) : (dx > dp(22));
-                        if (pulledInward) {
+                        if (pulledInward && !expandedThisGesture) {
+                            expandedThisGesture = true;
                             expandHudFromEdge();
                             return true;
                         }
@@ -1050,14 +1296,17 @@ public class OverlayService extends Service {
 
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        float totalDx = event.getRawX() - startX;
-                        boolean pulledIn = isDockedOnRightEdge ? (totalDx < -dp(18)) : (totalDx > dp(18));
-                        if (!isDraggingY || pulledIn) {
-                            expandHudFromEdge();
-                        } else {
-                            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                                    .putInt("edge_handle_y", overlayParams.y)
-                                    .apply();
+                        if (!expandedThisGesture) {
+                            float totalDx = event.getRawX() - startX;
+                            boolean pulledIn = isDockedOnRightEdge ? (totalDx < -dp(18)) : (totalDx > dp(18));
+                            if (!isDraggingY || pulledIn) {
+                                expandedThisGesture = true;
+                                expandHudFromEdge();
+                            } else {
+                                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                        .putInt("edge_handle_y", overlayParams.y)
+                                        .apply();
+                            }
                         }
                         return true;
                 }
@@ -1077,7 +1326,7 @@ public class OverlayService extends Service {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         }
         overlayParams.gravity = Gravity.TOP | Gravity.START;
@@ -1215,9 +1464,24 @@ public class OverlayService extends Service {
         showDualWingCockpit();
     }
 
+    private boolean isLandscapeScreen() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return dm.widthPixels > dm.heightPixels
+            && getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT;
+    }
+
     private void showDualWingCockpit() {
         if (windowManager == null) return;
-        if (dualWingCockpitView != null) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastCockpitToggleMs < 400L) {
+            return;
+        }
+        lastCockpitToggleMs = now;
+        if (!isLandscapeScreen()) {
+            Toast.makeText(this, "Cockpit overlay only opens in landscape mode", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!attachedCockpits.isEmpty() || dualWingCockpitView != null || tacticalBladeView != null) {
             dismissDualWingCockpit();
             return;
         }
@@ -1232,8 +1496,8 @@ public class OverlayService extends Service {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 overlayType,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
         );
         cockpitParams.gravity = Gravity.TOP | Gravity.START;
@@ -1241,8 +1505,14 @@ public class OverlayService extends Service {
             cockpitParams.layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
+        boolean blurEnabled = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && windowManager.isCrossWindowBlurEnabled()) {
+            cockpitParams.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+            cockpitParams.setBlurBehindRadius(24);
+            blurEnabled = true;
+        }
 
-        dualWingCockpitView = new DualWingCockpitView(this, new DualWingCockpitView.CockpitActionListener() {
+        DualWingCockpitView.CockpitActionListener cockpitListener = new DualWingCockpitView.CockpitActionListener() {
             @Override
             public void onDismissRequested() {
                 dismissDualWingCockpit();
@@ -1289,9 +1559,28 @@ public class OverlayService extends Service {
             }
 
             @Override
+            public void onEditCrosshair() {
+                dismissDualWingCockpit();
+                if (crosshairView == null) {
+                    showCrosshair();
+                    updateFooterControlsState();
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean("crosshair_enabled", true).apply();
+                }
+                final String targetPkg = lastActivePkg;
+                CrosshairOverlayView.showCustomizerDialog(OverlayService.this, targetPkg, cfg -> {
+                    if (crosshairView != null) {
+                        crosshairView.applyConfig(cfg);
+                    }
+                    return kotlin.Unit.INSTANCE;
+                });
+            }
+
+            @Override
             public void onOpenAudioEq() {
                 dismissDualWingCockpit();
                 mainHandler.postDelayed(() -> {
+                    if (!isRunning) return;
                     try {
                         EsportsAudioEngine.showAudioEngineDialog(OverlayService.this);
                     } catch (Throwable ignored) {}
@@ -1302,10 +1591,18 @@ public class OverlayService extends Service {
             public void onOpenGamingDpi() {
                 dismissDualWingCockpit();
                 mainHandler.postDelayed(() -> {
+                    if (!isRunning) return;
                     try {
                         GamingDpiManager.showDpiSelectionDialog(OverlayService.this);
                     } catch (Throwable ignored) {}
                 }, 190L);
+            }
+
+            @Override
+            public void onOpenThreadMonitor() {
+                String gamePackage = lastActivePkg;
+                dismissDualWingCockpit();
+                showThreadMonitor(gamePackage);
             }
 
             @Override
@@ -1328,50 +1625,75 @@ public class OverlayService extends Service {
             public void onToggleDnd() {
                 boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_DND_SHIELD, true);
                 AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_DND_SHIELD, next);
-                Toast.makeText(OverlayService.this, next ? "Gaming DND Shield: ON" : "Gaming DND Shield: OFF", Toast.LENGTH_SHORT).show();
+                NotificationBlockerHelper.setBlockerEnabled(OverlayService.this, next);
+
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                boolean hasPolicy = nm != null && nm.isNotificationPolicyAccessGranted();
+                if (hasPolicy) {
+                    try {
+                        boolean muteCalls = AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MUTE_CALLS, false);
+                        int filter = next
+                                ? (muteCalls ? NotificationManager.INTERRUPTION_FILTER_ALARMS : NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                                : (muteCalls ? NotificationManager.INTERRUPTION_FILTER_ALARMS : NotificationManager.INTERRUPTION_FILTER_ALL);
+                        nm.setInterruptionFilter(filter);
+                        GameExitStateRestorer.getInstance().recordDndChange(
+                                OverlayService.this,
+                                lastActivePkg != null ? lastActivePkg : "",
+                                next
+                        );
+                    } catch (Throwable ignored) {}
+                }
+
+                if (next && !hasPolicy) {
+                    Toast.makeText(OverlayService.this, "DND Blocker ON (Grant Do Not Disturb access for full silence)", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(OverlayService.this, next ? "Gaming DND Shield: ON" : "Gaming DND Shield: OFF", Toast.LENGTH_SHORT).show();
+                }
                 syncCockpitStates();
             }
 
             @Override
             public void onToggleNetShield() {
-                boolean currentlyEnabled = AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, false);
-                boolean next = !currentlyEnabled;
+                if (!PrivilegeManager.getInstance(OverlayService.this).isElevated()) {
+                    Toast.makeText(OverlayService.this, "Needs Shizuku running -- open Settings > Privilege & Root", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
+                    return;
+                }
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, false);
                 if (next && GameExitStateRestorer.isHotspotOrTetheringActive(OverlayService.this)) {
-                    Toast.makeText(OverlayService.this, "Hotspot / Tethering Active — Net Shield Disabled", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(OverlayService.this, "Hotspot/Tethering active -- Net Shield disabled to protect tether", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
                     return;
                 }
                 AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_BG_NET_SHIELD, next);
+                GameExitStateRestorer.getInstance().recordNetPolicyChange(
+                        OverlayService.this,
+                        lastActivePkg != null ? lastActivePkg : "",
+                        next
+                );
                 if (bgHandler != null) {
                     bgHandler.post(() -> {
                         PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
                         if (pm.isElevated()) {
                             pm.executeShellCommand("cmd netpolicy set restrict-background " + (next ? "true" : "false"));
-                            mainHandler.post(() -> Toast.makeText(OverlayService.this,
-                                    next ? "Background Net Shield: ACTIVE" : "Background Net Shield: OFF", Toast.LENGTH_SHORT).show());
-                        } else {
-                            mainHandler.post(() -> Toast.makeText(OverlayService.this,
-                                    "Connect Shizuku/ADB for NetPolicy Shield", Toast.LENGTH_SHORT).show());
+                            if (next) {
+                                pm.executeShellCommand("cmd netpolicy add restrict-background-whitelist moe.shizuku.privileged.api");
+                                pm.executeShellCommand("cmd netpolicy add restrict-background-whitelist com.rk.lavadashboard");
+                            }
                         }
                     });
                 }
+                Toast.makeText(OverlayService.this, next ? "Net Shield: ON (Background Restricted)" : "Net Shield: OFF", Toast.LENGTH_SHORT).show();
                 syncCockpitStates();
             }
 
             @Override
             public void onToggleAntiDim() {
                 boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, true);
-                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, next);
-                try {
-                    if (Settings.System.canWrite(OverlayService.this)) {
-                        Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
-                                next ? Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                                     : Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
-                    }
-                } catch (Throwable ignored) {}
-                if (next) {
-                    GameExitStateRestorer.getInstance().markAntiDimModified();
-                }
-                Toast.makeText(OverlayService.this, next ? "Anti-Dim Lock: ON" : "Auto-Brightness: RESTORED", Toast.LENGTH_SHORT).show();
+                boolean applied = GameExitStateRestorer.getInstance().applyAntiDim(OverlayService.this, next);
+                String message = applied ? (next ? "Anti-Dim Lock: ON" : "Anti-Dim Lock: OFF")
+                        : "Could not change brightness mode";
+                Toast.makeText(OverlayService.this, message, Toast.LENGTH_SHORT).show();
                 syncCockpitStates();
             }
 
@@ -1385,17 +1707,24 @@ public class OverlayService extends Service {
 
             @Override
             public void onTriggerClutchSnap() {
+                if (!PrivilegeManager.getInstance(OverlayService.this).isElevated()) {
+                    Toast.makeText(OverlayService.this, "Needs Shizuku running — open Settings > Privilege & Root", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 dismissDualWingCockpit();
                 if (bgHandler != null) {
                     bgHandler.postDelayed(() -> {
                         try {
                             PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
                             if (pm.isElevated()) {
-                                String out = "/sdcard/Pictures/GameTurbo_Clutch_" + System.currentTimeMillis() + ".png";
+                                File picDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+                                if (!picDir.exists()) picDir.mkdirs();
+                                String out = new File(picDir, "GameTurbo_Clutch_" + System.currentTimeMillis() + ".png").getAbsolutePath();
                                 pm.executeShellCommand("screencap -p " + out);
+                                MediaScannerConnection.scanFile(OverlayService.this, new String[]{out}, new String[]{"image/png"}, null);
                                 mainHandler.post(() -> Toast.makeText(OverlayService.this, "Clutch Snap saved to Pictures", Toast.LENGTH_SHORT).show());
                             } else {
-                                mainHandler.post(() -> Toast.makeText(OverlayService.this, "Connect Shizuku/ADB for zero-popup Clutch Snap", Toast.LENGTH_SHORT).show());
+                                mainHandler.post(() -> Toast.makeText(OverlayService.this, "Needs Shizuku running — open Settings > Privilege & Root", Toast.LENGTH_SHORT).show());
                             }
                         } catch (Throwable ignored) {}
                     }, 220L);
@@ -1405,80 +1734,517 @@ public class OverlayService extends Service {
             @Override
             public void onToggleMuteCalls() {
                 boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MUTE_CALLS, false);
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                boolean hasPolicy = nm != null && nm.isNotificationPolicyAccessGranted();
+                if (!hasPolicy) {
+                    Toast.makeText(OverlayService.this, "Grant Do Not Disturb access to silence incoming calls", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
+                    return;
+                }
                 AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_MUTE_CALLS, next);
+                try {
+                    boolean dndOn = AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_DND_SHIELD, true);
+                    int filter = next
+                            ? NotificationManager.INTERRUPTION_FILTER_ALARMS
+                            : (dndOn ? NotificationManager.INTERRUPTION_FILTER_PRIORITY : NotificationManager.INTERRUPTION_FILTER_ALL);
+                    nm.setInterruptionFilter(filter);
+                } catch (Throwable ignored) {}
+                try {
+                    AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                    if (am != null) {
+                        if (next) {
+                            if (savedRingerMode == null) {
+                                int currentRinger = am.getRingerMode();
+                                if (currentRinger != AudioManager.RINGER_MODE_SILENT) {
+                                    savedRingerMode = currentRinger;
+                                }
+                            }
+                            am.setRingerMode(AudioManager.RINGER_MODE_SILENT);
+                        } else {
+                            int targetRinger = savedRingerMode != null ? savedRingerMode : AudioManager.RINGER_MODE_NORMAL;
+                            am.setRingerMode(targetRinger);
+                            savedRingerMode = null;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                if (next) {
+                    GameExitStateRestorer.getInstance().recordDndChange(
+                            OverlayService.this,
+                            lastActivePkg != null ? lastActivePkg : "",
+                            true
+                    );
+                }
                 Toast.makeText(OverlayService.this, next ? "Call Silence: ON" : "Call Silence: OFF", Toast.LENGTH_SHORT).show();
                 syncCockpitStates();
             }
 
             @Override
             public void onTriggerRamClean() {
+                PerformanceGovernor.purgeBackgroundRam(OverlayService.this);
+            }
+
+            @Override
+            public void onToggleRenderScale() {
+                if (!PrivilegeManager.getInstance(OverlayService.this).isElevated()) {
+                    Toast.makeText(OverlayService.this, "Needs Shizuku running -- open Settings > Privilege & Root", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
+                    return;
+                }
+                final String targetPkg = resolveActiveGameTarget();
+                if (targetPkg == null) {
+                    Toast.makeText(OverlayService.this, "Launch a game first to apply Render Scale", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
+                    return;
+                }
+                int currentPct = AppConfigStore.getInt(OverlayService.this, AppConfigStore.KEY_RENDER_SCALE_PCT, 0);
+                if (currentPct <= 0 && AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_RENDER_SCALE, false)) {
+                    currentPct = 85;
+                }
+                final int nextPct = (currentPct == 0) ? 90 : (currentPct == 90) ? 85 : (currentPct == 85) ? 75 : 0;
+                final boolean active = nextPct > 0;
+                AppConfigStore.setInt(OverlayService.this, AppConfigStore.KEY_RENDER_SCALE_PCT, nextPct);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_RENDER_SCALE, active);
+
+                String toastMsg;
+                if (active) {
+                    float scaleFactor = nextPct / 100f;
+                    PerformanceGovernor.isDownscaleActive = true;
+                    PerformanceGovernor.downscaleValue = scaleFactor;
+                    GameExitStateRestorer.getInstance().recordGameModeChange(OverlayService.this, targetPkg);
+                    final String scaleArg = String.format(Locale.US, "%.2f", scaleFactor);
+                    if (bgHandler != null) {
+                        bgHandler.post(() -> {
+                            PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                            if (pm.isElevated()) {
+                                pm.executeShellCommand("cmd game mode custom " + targetPkg);
+                                pm.executeShellCommand("cmd game set --downscale " + scaleArg + " " + targetPkg);
+                            }
+                        });
+                    }
+                    toastMsg = "Render Scale: " + nextPct + "% (-" + (100 - nextPct) + "% GPU Load)";
+                } else {
+                    PerformanceGovernor.isDownscaleActive = false;
+                    PerformanceGovernor.downscaleValue = PerformanceGovernor.DOWNSCALE_OFF;
+                    final boolean resetToStandard = AppConfigStore.getInt(OverlayService.this, AppConfigStore.KEY_FPS_CAP_VALUE, 0) <= 0;
+                    if (bgHandler != null) {
+                        bgHandler.post(() -> {
+                            PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+                            if (pm.isElevated()) {
+                                pm.executeShellCommand("cmd game set --downscale disable " + targetPkg);
+                                if (resetToStandard) {
+                                    pm.executeShellCommand("cmd game mode standard " + targetPkg);
+                                }
+                            }
+                        });
+                    }
+                    toastMsg = "Render Scale: OFF (Native 100%)";
+                }
+                Toast.makeText(OverlayService.this, toastMsg, Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleFpsSync() {
+                if (!PrivilegeManager.getInstance(OverlayService.this).isElevated()) {
+                    Toast.makeText(OverlayService.this, "Needs Shizuku running -- open Settings > Privilege & Root", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
+                    return;
+                }
+                final String targetPkg = resolveActiveGameTarget();
+                if (targetPkg == null) {
+                    Toast.makeText(OverlayService.this, "Launch a game first to apply FPS Cap", Toast.LENGTH_SHORT).show();
+                    syncCockpitStates();
+                    return;
+                }
+                int currentCap = AppConfigStore.getInt(OverlayService.this, AppConfigStore.KEY_FPS_CAP_VALUE, 0);
+                int nextCap = (currentCap == 0) ? 60 : (currentCap == 60) ? 90 : (currentCap == 90) ? 120 : 0;
+                AppConfigStore.setInt(OverlayService.this, AppConfigStore.KEY_FPS_CAP_VALUE, nextCap);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_FPS_CAP, nextCap > 0);
+                if (nextCap > 0) {
+                    GameExitStateRestorer.getInstance().recordGameModeChange(OverlayService.this, targetPkg);
+                }
+                final boolean resetToStandard = nextCap == 0 && !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_RENDER_SCALE, false);
                 if (bgHandler != null) {
                     bgHandler.post(() -> {
                         PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
-                        if (pm.isElevated()) pm.executeShellCommand("am kill-all");
-                        mainHandler.post(() -> Toast.makeText(OverlayService.this, "Background cache purged", Toast.LENGTH_SHORT).show());
+                        if (pm.isElevated()) {
+                            if (nextCap > 0) {
+                                pm.executeShellCommand("cmd game mode custom " + targetPkg);
+                                pm.executeShellCommand("cmd game set --fps " + nextCap + " " + targetPkg);
+                            } else {
+                                pm.executeShellCommand("cmd game set --fps disable " + targetPkg);
+                                if (resetToStandard) {
+                                    pm.executeShellCommand("cmd game mode standard " + targetPkg);
+                                }
+                            }
+                        }
+                    });
+                }
+                String toastMsg = (nextCap > 0) ? ("FPS Sync: " + nextCap + " FPS Cap") : "FPS Sync: Unlimited (Off)";
+                Toast.makeText(OverlayService.this, toastMsg, Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleAutoRestore() {
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_AUTO_RESTORE_EXIT, true);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_AUTO_RESTORE_EXIT, next);
+                Toast.makeText(OverlayService.this, next ? "Auto-Restore on Exit: ON" : "Auto-Restore on Exit: OFF", Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+
+            @Override
+            public void onToggleMiniStats() {
+                boolean next = !AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MINI_STATS_STRIP, false);
+                AppConfigStore.setBoolean(OverlayService.this, AppConfigStore.KEY_MINI_STATS_STRIP, next);
+                if (next) {
+                    showMiniStatsStrip();
+                } else {
+                    hideMiniStatsStrip();
+                }
+                Toast.makeText(OverlayService.this, next ? "Mini-Stats Strip: ON" : "Mini-Stats Strip: OFF", Toast.LENGTH_SHORT).show();
+                syncCockpitStates();
+            }
+        };
+
+        int overlayStyle = AppConfigStore.getInt(this, AppConfigStore.KEY_OVERLAY_STYLE, 0);
+        View drawerView;
+        if (overlayStyle == 1) {
+            dualWingCockpitView = new DualWingCockpitView(this, cockpitListener);
+            tacticalBladeView = null;
+            drawerView = dualWingCockpitView;
+        } else {
+            tacticalBladeView = new TacticalBladeOverlayView(this, cockpitListener, blurEnabled);
+            dualWingCockpitView = null;
+            drawerView = tacticalBladeView;
+        }
+
+        try {
+            windowManager.addView(drawerView, cockpitParams);
+            attachedCockpits.add(drawerView);
+            syncCockpitStates();
+            if (displayedSnapshot != null) {
+                pushSnapshotToCockpit(displayedSnapshot);
+            } else {
+                pushImmediateFrameZeroTelemetry();
+                if (bgHandler != null) {
+                    bgHandler.post(() -> {
+                        if (!isRunning) return;
+                        try {
+                            final TelemetrySnapshot fresh = sampleTelemetry();
+                            mainHandler.post(() -> {
+                                displayedSnapshot = fresh;
+                                if (dualWingCockpitView != null || tacticalBladeView != null) {
+                                    pushSnapshotToCockpit(fresh);
+                                }
+                            });
+                        } catch (Throwable t) {
+                            android.util.Log.e("OverlayService", "immediate telemetry error", t);
+                        }
                     });
                 }
             }
-        });
-
-        try {
-            windowManager.addView(dualWingCockpitView, cockpitParams);
-            syncCockpitStates();
-            pollLiveCpuFreqAsync();
-            dualWingCockpitView.animateOpen();
+            pollCockpitClocksAndNetworkAsync();
+            if (dualWingCockpitView != null) {
+                dualWingCockpitView.animateOpen();
+            } else if (tacticalBladeView != null) {
+                tacticalBladeView.animateOpen();
+            }
+            refreshNotification();
         } catch (Exception e) {
             dualWingCockpitView = null;
+            tacticalBladeView = null;
             if (overlay != null) overlay.setVisibility(View.VISIBLE);
         }
     }
 
     private void dismissDualWingCockpit() {
-        final DualWingCockpitView viewToRemove = dualWingCockpitView;
-        dualWingCockpitView = null;
-        if (viewToRemove != null) {
-            viewToRemove.animateClose(() -> {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(this::dismissDualWingCockpit);
+            return;
+        }
+        java.util.List<View> toRemove = new java.util.ArrayList<>(attachedCockpits);
+        if (dualWingCockpitView != null && !toRemove.contains(dualWingCockpitView)) {
+            toRemove.add(dualWingCockpitView);
+        }
+        if (tacticalBladeView != null && !toRemove.contains(tacticalBladeView)) {
+            toRemove.add(tacticalBladeView);
+        }
+        for (View v : toRemove) {
+            v.setVisibility(View.GONE);
+            try {
+                if (windowManager != null) windowManager.removeViewImmediate(v);
+            } catch (Exception e1) {
+                android.util.Log.e("OverlayService", "removeViewImmediate failed", e1);
                 try {
-                    if (windowManager != null) windowManager.removeView(viewToRemove);
+                    if (windowManager != null) windowManager.removeView(v);
+                } catch (Exception e2) {
+                    android.util.Log.e("OverlayService", "removeView failed", e2);
+                }
+            }
+        }
+        attachedCockpits.clear();
+        dualWingCockpitView = null;
+        tacticalBladeView = null;
+        isMinimizedToEdge = true;
+        if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        if (panel != null) panel.setVisibility(View.GONE);
+        if (edgeHandleView != null) edgeHandleView.setVisibility(View.VISIBLE);
+        refreshNotification();
+    }
+
+    private void showMiniStatsStrip() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(this::showMiniStatsStrip);
+            return;
+        }
+        if (miniStatsStripView != null || windowManager == null) return;
+        try {
+            miniStatsStripView = new MiniStatsStripView(this);
+            int overlayType = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
+            int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+            if (isTouchLocked.get()) {
+                flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            }
+            miniStatsParams = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType,
+                    flags,
+                    PixelFormat.TRANSLUCENT
+            );
+            miniStatsParams.gravity = Gravity.TOP | Gravity.START;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                miniStatsParams.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            int savedX = AppConfigStore.getInt(this, AppConfigStore.KEY_MINI_STATS_X, Integer.MIN_VALUE);
+            int savedY = AppConfigStore.getInt(this, AppConfigStore.KEY_MINI_STATS_Y, Integer.MIN_VALUE);
+            if (savedX == Integer.MIN_VALUE || savedY == Integer.MIN_VALUE) {
+                miniStatsStripView.measure(
+                        View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST));
+                int stripW = Math.max(dp(180), miniStatsStripView.getMeasuredWidth());
+                int statusBarH = 0;
+                int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+                if (resId > 0) statusBarH = getResources().getDimensionPixelSize(resId);
+                miniStatsParams.x = Math.max(0, (dm.widthPixels - stripW) / 2);
+                miniStatsParams.y = statusBarH + dp(6);
+            } else {
+                miniStatsParams.x = Math.max(0, Math.min(dm.widthPixels - dp(120), savedX));
+                miniStatsParams.y = Math.max(0, Math.min(dm.heightPixels - dp(28), savedY));
+            }
+
+            miniStatsStripView.attachWindow(windowManager, miniStatsParams);
+            miniStatsStripView.setLocked(isTouchLocked.get());
+            windowManager.addView(miniStatsStripView, miniStatsParams);
+            if (displayedSnapshot != null) {
+                boolean cpuThermalDrop = cachedBigGhz > 0f && cachedBigGhz < 1.80f && displayedSnapshot.currentTempC >= 40.0f;
+                miniStatsStripView.updateStats(
+                        displayedSnapshot.activeFps,
+                        displayedSnapshot.hasTrueFps,
+                        cachedDualCpuCompact,
+                        displayedSnapshot.currentTempC,
+                        displayedSnapshot.ramUsage,
+                        cpuThermalDrop);
+            }
+        } catch (Exception e) {
+            android.util.Log.e("OverlayService", "showMiniStatsStrip error", e);
+            miniStatsStripView = null;
+            miniStatsParams = null;
+        }
+    }
+
+    private void hideMiniStatsStrip() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(this::hideMiniStatsStrip);
+            return;
+        }
+        if (miniStatsStripView != null && windowManager != null) {
+            try {
+                windowManager.removeViewImmediate(miniStatsStripView);
+            } catch (Exception e1) {
+                try {
+                    windowManager.removeView(miniStatsStripView);
                 } catch (Exception ignored) {}
-                isMinimizedToEdge = true;
-                if (overlay != null) overlay.setVisibility(View.VISIBLE);
-                if (panel != null) panel.setVisibility(View.GONE);
-                if (edgeHandleView != null) edgeHandleView.setVisibility(View.VISIBLE);
-            });
-        } else {
-            isMinimizedToEdge = true;
-            if (overlay != null) overlay.setVisibility(View.VISIBLE);
+            }
+        }
+        miniStatsStripView = null;
+        miniStatsParams = null;
+    }
+
+    private String resolveActiveGameTarget() {
+        String pkg = lastActivePkg;
+        if (pkg == null || pkg.trim().isEmpty() || pkg.equals(getPackageName())) {
+            return null;
+        }
+        return pkg.trim();
+    }
+
+    private void pushImmediateFrameZeroTelemetry() {
+        if (dualWingCockpitView == null && tacticalBladeView == null) return;
+        try {
+            String ramStr = "--";
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                if (mi.totalMem > 0) {
+                    double usedGb = (mi.totalMem - mi.availMem) / (1024.0 * 1024.0 * 1024.0);
+                    double totalGb = mi.totalMem / (1024.0 * 1024.0 * 1024.0);
+                    ramStr = String.format(Locale.US, "%.1f/%.1fG", usedGb, totalGb);
+                }
+            }
+            int batLvl = -1;
+            float batTempC = 0f;
+            Intent bat = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int lvl = bat.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                if (lvl >= 0 && scale > 0) batLvl = (lvl * 100) / scale;
+                int t = bat.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+                if (t > 0) batTempC = t / 10.0f;
+            }
+            int hz = 120;
+            if (windowManager != null) {
+                android.view.Display d = windowManager.getDefaultDisplay();
+                if (d != null && d.getRefreshRate() > 0) hz = Math.round(d.getRefreshRate());
+            }
+            String adpfLabel = cachedAdpfStatus != null ? cachedAdpfStatus.getLabel() : "STD";
+            boolean shizukuOk = PrivilegeManager.getInstance(this).isElevated();
+            int fps = fastFps > 0 ? fastFps : 0;
+            if (dualWingCockpitView != null) {
+                dualWingCockpitView.setShizukuAvailable(shizukuOk);
+                dualWingCockpitView.updateTelemetry(
+                        cachedCpuGhz, "--", ramStr, "--", cachedGpuClock,
+                        0f, 0f, fps, hz, batLvl, batTempC, cachedNetSpeed,
+                        PerformanceGovernor.getModeLabel(), adpfLabel, cachedBigGhz, cachedLittleGhz
+                );
+            }
+            if (tacticalBladeView != null) {
+                tacticalBladeView.setShizukuAvailable(shizukuOk);
+                tacticalBladeView.updateTelemetry(
+                        cachedCpuGhz, "--", ramStr, "--", cachedGpuClock,
+                        0f, 0f, fps, hz, batLvl, batTempC, cachedNetSpeed,
+                        PerformanceGovernor.getModeLabel(), adpfLabel, cachedBigGhz, cachedLittleGhz
+                );
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("OverlayService", "pushImmediateFrameZeroTelemetry error", t);
         }
     }
 
     private void syncCockpitStates() {
-        if (dualWingCockpitView == null) return;
-        boolean eqOn = EsportsAudioEngine.getInstance(this).isAudioEnabled();
-        boolean dndOn = AppConfigStore.getBoolean(this, AppConfigStore.KEY_DND_SHIELD, true);
-        boolean netShield = AppConfigStore.getBoolean(this, AppConfigStore.KEY_BG_NET_SHIELD, false);
-        boolean antiDim = AppConfigStore.getBoolean(this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, true);
-        boolean muteCalls = AppConfigStore.getBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false);
-        dualWingCockpitView.updateToggleStates(isCrosshairActive, eqOn, dndOn, netShield, antiDim, isTouchLocked, muteCalls);
+        if (dualWingCockpitView == null && tacticalBladeView == null) return;
+        try {
+            boolean shizukuOk = PrivilegeManager.getInstance(this).isElevated();
+            boolean eqOn = EsportsAudioEngine.getInstance(this).isAudioEnabled();
+            boolean dndOn = AppConfigStore.getBoolean(this, AppConfigStore.KEY_DND_SHIELD, true);
+            boolean netShield = AppConfigStore.getBoolean(this, AppConfigStore.KEY_BG_NET_SHIELD, false);
+            boolean antiDim = AppConfigStore.getBoolean(this, AppConfigStore.KEY_AUTO_BRIGHTNESS_LOCK, true);
+            boolean muteCalls = AppConfigStore.getBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false);
+            int renderScalePct = AppConfigStore.getInt(this, AppConfigStore.KEY_RENDER_SCALE_PCT, 0);
+            boolean renderScale = AppConfigStore.getBoolean(this, AppConfigStore.KEY_RENDER_SCALE, false) || renderScalePct > 0;
+            if (renderScale && renderScalePct <= 0) renderScalePct = 85;
+            int fpsCap = AppConfigStore.getInt(this, AppConfigStore.KEY_FPS_CAP_VALUE, 0);
+            boolean fpsSync = fpsCap > 0;
+            boolean autoRestore = AppConfigStore.getBoolean(this, AppConfigStore.KEY_AUTO_RESTORE_EXIT, true);
+            boolean miniStats = AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_STRIP, false);
+            if (dualWingCockpitView != null) {
+                dualWingCockpitView.setShizukuAvailable(shizukuOk);
+                dualWingCockpitView.updateTuningLabels(renderScale ? renderScalePct : 0, fpsCap);
+                dualWingCockpitView.updateToggleStates(isCrosshairActive.get(), eqOn, dndOn, netShield, antiDim, isTouchLocked.get(), muteCalls, renderScale, fpsSync, autoRestore, miniStats);
+            }
+            if (tacticalBladeView != null) {
+                tacticalBladeView.setShizukuAvailable(shizukuOk);
+                tacticalBladeView.updateTuningLabels(renderScale ? renderScalePct : 0, fpsCap);
+                tacticalBladeView.updateToggleStates(isCrosshairActive.get(), eqOn, dndOn, netShield, antiDim, isTouchLocked.get(), muteCalls, renderScale, fpsSync, autoRestore, miniStats);
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("OverlayService", "syncCockpitStates error", t);
+        }
+    }
+
+    private String readSysfsLineDirectFirst(String path) {
+        try (BufferedReader br = new BufferedReader(new FileReader(path))) {
+            String line = br.readLine();
+            if (line != null && !line.trim().isEmpty()) {
+                return line.trim();
+            }
+        } catch (Exception ignored) {}
+        try {
+            PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
+            if (pm.isElevated()) {
+                String raw = pm.readSysNode(path);
+                if (raw != null && !raw.trim().isEmpty()) {
+                    return raw.trim();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private float readClusterGhz(String primaryPath, String fallbackPath) {
+        String raw = readSysfsLineDirectFirst(primaryPath);
+        if ((raw == null || raw.isEmpty()) && fallbackPath != null) {
+            raw = readSysfsLineDirectFirst(fallbackPath);
+        }
+        if (raw != null && !raw.isEmpty()) {
+            try {
+                long khz = Long.parseLong(raw.split("\\s+")[0]);
+                if (khz > 0) {
+                    return khz / 1_000_000f;
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        return -1f;
+    }
+
+    private void refreshCpuAndGpuClocks() {
+        try {
+            float big = readClusterGhz(
+                    "/sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq",
+                    "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq");
+            float little = readClusterGhz(
+                    "/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq",
+                    "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
+            cachedBigGhz = big;
+            cachedLittleGhz = little;
+            if (big > 0f) {
+                cachedCpuGhz = String.format(Locale.US, "%.2f GHz", big);
+            } else if (little > 0f) {
+                cachedCpuGhz = String.format(Locale.US, "%.2f GHz", little);
+            } else {
+                cachedCpuGhz = "-- GHz";
+            }
+            if (big > 0f && little > 0f) {
+                cachedDualCpuCompact = String.format(Locale.US, "B:%.2f L:%.2fG", big, little);
+            } else {
+                cachedDualCpuCompact = cachedCpuGhz;
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            String rawGpu = readSysfsLineDirectFirst("/sys/class/devfreq/13000000.mali/cur_freq");
+            if (rawGpu != null) {
+                cachedGpuClock = formatGpuClock(rawGpu);
+            }
+        } catch (RuntimeException ignored) {}
     }
 
     /**
-     * Reads verified Dimensity 7300 cpufreq (policy4 big cores, fallback policy0) off the UI thread.
+     * Reads cockpit clocks and network traffic off the UI thread.
      */
-    private void pollLiveCpuFreqAsync() {
+    private void pollCockpitClocksAndNetworkAsync() {
         if (bgHandler == null) return;
         bgHandler.post(() -> {
-            try {
-                PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
-                String raw = pm.readSysNode("/sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq");
-                if (raw == null || raw.trim().isEmpty()) {
-                    raw = pm.readSysNode("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq");
-                }
-                if (raw != null && !raw.trim().isEmpty()) {
-                    long khz = Long.parseLong(raw.trim().split("\\s+")[0]);
-                    cachedCpuGhz = String.format(Locale.US, "%.2f GHz", khz / 1_000_000.0);
-                }
-            } catch (Throwable ignored) {}
+            refreshCpuAndGpuClocks();
 
             long nowMs = System.currentTimeMillis();
             long rx = TrafficStats.getTotalRxBytes();
@@ -1488,7 +2254,20 @@ public class OverlayService extends Service {
             }
             lastRxBytes = rx;
             lastNetSampleMs = nowMs;
+            if ((dualWingCockpitView != null || tacticalBladeView != null) && displayedSnapshot != null) {
+                mainHandler.post(() -> pushSnapshotToCockpit(displayedSnapshot));
+            }
         });
+    }
+
+    static String formatGpuClock(String raw) {
+        try {
+            long hz = Long.parseLong(raw.trim());
+            if (hz >= 1_000_000L && hz <= 10_000_000_000L) {
+                return String.format(Locale.US, "%.0f MHz", hz / 1_000_000.0);
+            }
+        } catch (NumberFormatException ignored) {}
+        return "--";
     }
 
     private void updateEdgeHandleAppearance(int accentColor) {
@@ -1500,16 +2279,12 @@ public class OverlayService extends Service {
         float rad = dp(13);
         if (isDockedOnRightEdge) {
             bg.setCornerRadii(new float[]{rad, rad, 0, 0, 0, 0, rad, rad});
-            edgeHandleView.setPadding(dp(5), dp(8), dp(3), dp(8));
+            edgeHandleView.setPadding(dp(5), dp(6), dp(5), dp(6));
         } else {
             bg.setCornerRadii(new float[]{0, 0, rad, rad, rad, rad, 0, 0});
-            edgeHandleView.setPadding(dp(3), dp(8), dp(5), dp(8));
+            edgeHandleView.setPadding(dp(5), dp(6), dp(5), dp(6));
         }
         edgeHandleView.setBackground(bg);
-        if (edgeHandleChevron != null) {
-            edgeHandleChevron.setText(isDockedOnRightEdge ? "‹" : "›");
-            edgeHandleChevron.setTextColor(activeAccent);
-        }
     }
 
     private GradientDrawable createCircleDrawable(int color) {
@@ -1522,6 +2297,19 @@ public class OverlayService extends Service {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (dualWingCockpitView != null && !isLandscapeScreen()) {
+            dismissDualWingCockpit();
+        }
+        if (miniStatsStripView != null && miniStatsParams != null) {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            int stripW = miniStatsStripView.getWidth() > 0 ? miniStatsStripView.getWidth() : dp(180);
+            int stripH = miniStatsStripView.getHeight() > 0 ? miniStatsStripView.getHeight() : dp(28);
+            miniStatsParams.x = Math.max(0, Math.min(dm.widthPixels - stripW, miniStatsParams.x));
+            miniStatsParams.y = Math.max(0, Math.min(dm.heightPixels - stripH, miniStatsParams.y));
+            try {
+                if (windowManager != null) windowManager.updateViewLayout(miniStatsStripView, miniStatsParams);
+            } catch (Exception ignored) {}
+        }
         if (overlay != null && overlayParams != null) {
             DisplayMetrics dm = getResources().getDisplayMetrics();
             if (isMinimizedToEdge) {
@@ -1540,92 +2328,138 @@ public class OverlayService extends Service {
         }
     }
 
+    private void pushSnapshotToCockpit(TelemetrySnapshot snap) {
+        if ((dualWingCockpitView == null && tacticalBladeView == null) || snap == null) return;
+        boolean shizukuOk = PrivilegeManager.getInstance(this).isElevated();
+        String adpfLabel = cachedAdpfStatus != null ? cachedAdpfStatus.getLabel() : "STD";
+        int fps = snap.hasTrueFps ? snap.activeFps : 0;
+        if (dualWingCockpitView != null) {
+            dualWingCockpitView.setShizukuAvailable(shizukuOk);
+            dualWingCockpitView.updateTelemetry(
+                    cachedCpuGhz, snap.cpuUsage, snap.ramUsage, snap.gpuUsage, cachedGpuClock,
+                    snap.cpuTempC, snap.gpuTempC, fps, snap.displayHz, snap.batteryLevel,
+                    snap.currentTempC, cachedNetSpeed, PerformanceGovernor.getModeLabel(), adpfLabel,
+                    cachedBigGhz, cachedLittleGhz
+            );
+        }
+        if (tacticalBladeView != null) {
+            tacticalBladeView.setShizukuAvailable(shizukuOk);
+            tacticalBladeView.updateTelemetry(
+                    cachedCpuGhz, snap.cpuUsage, snap.ramUsage, snap.gpuUsage, cachedGpuClock,
+                    snap.cpuTempC, snap.gpuTempC, fps, snap.displayHz, snap.batteryLevel,
+                    snap.currentTempC, cachedNetSpeed, PerformanceGovernor.getModeLabel(), adpfLabel,
+                    cachedBigGhz, cachedLittleGhz
+            );
+        }
+    }
+
     private void updateOverlayUi(TelemetrySnapshot snap) {
         if (overlay == null || snap == null) return;
-        updateOverlayVisibility();
-        if (statusDot != null) {
-            statusDot.setTextColor(snap.statusColor);
-        }
-
-        // Multi-Zone Thermal Guardian Alert Check (Feature 1)
-        if (snap.isThermalOverheat || snap.isEarlyThrottleRisk) {
-            if (!thermalWarningTriggered) {
-                thermalWarningTriggered = true;
-                vibrateThermalAlert();
+        try {
+            displayedSnapshot = snap;
+            updateOverlayVisibility();
+            if (crosshairView != null) {
+                String currentPkg = lastActivePkg;
+                if (!java.util.Objects.equals(currentPkg, lastCrosshairPkg)) {
+                    lastCrosshairPkg = currentPkg;
+                    crosshairView.applyConfig(CrosshairPrefs.load(this, currentPkg));
+                }
             }
-        } else {
-            thermalWarningTriggered = false;
-        }
+            if (statusDot != null) {
+                statusDot.setTextColor(snap.statusColor);
+            }
 
-        // Update RedMagic Edge Handle Telemetry (Feature 3)
-        if (edgeHandleStatusDot != null) {
-            edgeHandleStatusDot.setBackground(createCircleDrawable(snap.statusColor));
-        }
-        if (edgeHandleFpsText != null) {
-            if (snap.hasTrueFps && snap.activeFps > 0) {
-                edgeHandleFpsText.setText(String.valueOf(snap.activeFps));
+            // Multi-Zone Thermal Guardian Alert Check (Feature 1)
+            if (snap.isThermalOverheat || snap.isEarlyThrottleRisk) {
+                if (!thermalWarningTriggered) {
+                    thermalWarningTriggered = true;
+                    vibrateThermalAlert();
+                }
             } else {
-                edgeHandleFpsText.setText(snap.displayHz + "Hz");
+                thermalWarningTriggered = false;
             }
-            edgeHandleFpsText.setTextColor(snap.isThermalOverheat ? 0xFFFF1744 : (snap.isEarlyThrottleRisk ? 0xFFFF9100 : 0xFFE2F1F8));
-        }
-        if (isMinimizedToEdge) {
-            updateEdgeHandleAppearance(snap.statusColor);
-        }
 
-        if (expanded) {
-            if (metricsView != null) metricsView.setText(snap.fullText);
-            if (headerText != null) {
-                if (snap.throttleWarningMsg != null) {
-                    headerText.setText(snap.throttleWarningMsg);
-                    headerText.setTextColor(snap.statusColor);
-                } else {
-                    headerText.setText(isTouchLocked ? "LAVA TURBO HUD [LOCKED]" : "LAVA TURBO HUD  •  −");
-                    headerText.setTextColor(Color.WHITE);
-                }
+            // Update RedMagic Edge Handle Telemetry (Feature 3)
+            if (edgeHandleStatusDot != null) {
+                edgeHandleStatusDot.setBackground(createCircleDrawable(snap.statusColor));
             }
-        } else {
-            if (headerText != null) {
-                if (snap.throttleWarningMsg != null) {
-                    headerText.setText(snap.miniText + (snap.isThermalOverheat ? "  [HOT]" : "  [THROTTLE RISK]"));
-                    headerText.setTextColor(snap.statusColor);
+            boolean carbonFibre = ThemeManager.isCarbonFibreTheme(this);
+            int telemetryText = carbonFibre ? ThemeManager.getTextSecondary(this) : 0xFFE2F1F8;
+            if (edgeHandleFpsText != null) {
+                if (snap.hasTrueFps && snap.activeFps > 0) {
+                    edgeHandleFpsText.setText(String.valueOf(snap.activeFps));
                 } else {
-                    headerText.setText(snap.miniText);
-                    headerText.setTextColor(Color.WHITE);
+                    edgeHandleFpsText.setText("--");
                 }
+                edgeHandleFpsText.setTextColor(snap.isThermalOverheat ? 0xFFFF1744 : (snap.isEarlyThrottleRisk ? 0xFFFF9100 : telemetryText));
             }
-        }
-        updateFooterControlsState();
+            if (isMinimizedToEdge) {
+                updateEdgeHandleAppearance(snap.statusColor);
+            }
 
-        if (dualWingCockpitView != null) {
-            pollLiveCpuFreqAsync();
-            int batPct = 0;
-            float tempC = 0f;
-            try {
-                Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                if (bat != null) {
-                    int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-                    int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                    if (lvl >= 0 && scale > 0) batPct = (lvl * 100) / scale;
-                    tempC = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
+            if (expanded) {
+                if (metricsView != null) metricsView.setText(snap.fullText);
+                if (headerText != null) {
+                    if (snap.throttleWarningMsg != null) {
+                        headerText.setText(snap.throttleWarningMsg);
+                        headerText.setTextColor(snap.statusColor);
+                    } else {
+                        headerText.setText(isTouchLocked.get() ? "LAVA TURBO HUD [LOCKED]" : "LAVA TURBO HUD  •  −");
+                        headerText.setTextColor(carbonFibre ? ThemeManager.getAccentColor(this) : Color.WHITE);
+                    }
                 }
-            } catch (Throwable ignored) {}
-            dualWingCockpitView.updateTelemetry(
-                    cachedCpuGhz,
-                    snap.hasTrueFps ? snap.activeFps : 0,
-                    batPct,
-                    tempC,
-                    cachedNetSpeed,
-                    PerformanceGovernor.getModeLabel()
-            );
+            } else {
+                if (headerText != null) {
+                    if (snap.throttleWarningMsg != null) {
+                        headerText.setText(snap.miniText + (snap.isThermalOverheat ? "  [HOT]" : "  [THROTTLE RISK]"));
+                        headerText.setTextColor(snap.statusColor);
+                    } else {
+                        headerText.setText(snap.miniText);
+                        headerText.setTextColor(carbonFibre ? telemetryText : Color.WHITE);
+                    }
+                }
+            }
+            updateFooterControlsState();
+
+            if (dualWingCockpitView != null || tacticalBladeView != null) {
+                pollCockpitClocksAndNetworkAsync();
+                pushSnapshotToCockpit(snap);
+            }
+
+            boolean wantMiniStats = AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_STRIP, false);
+            if (wantMiniStats && miniStatsStripView == null) {
+                showMiniStatsStrip();
+            } else if (!wantMiniStats && miniStatsStripView != null) {
+                hideMiniStatsStrip();
+            }
+            if (miniStatsStripView != null) {
+                boolean cpuThermalDrop = cachedBigGhz > 0f && cachedBigGhz < 1.80f && snap.currentTempC >= 40.0f;
+                miniStatsStripView.updateStats(snap.activeFps, snap.hasTrueFps, cachedDualCpuCompact, snap.currentTempC, snap.ramUsage, cpuThermalDrop);
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("OverlayService", "updateOverlayUi error", t);
         }
     }
 
     private void vibrateThermalAlert() {
         try {
-            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-            if (v != null && v.hasVibrator()) {
-                v.vibrate(new long[]{0, 120, 80, 120}, -1);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    Vibrator v = vm.getDefaultVibrator();
+                    if (v != null && v.hasVibrator()) {
+                        v.vibrate(VibrationEffect.createWaveform(new long[]{0, 120, 80, 120}, -1));
+                    }
+                }
+            } else {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v != null && v.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        v.vibrate(VibrationEffect.createWaveform(new long[]{0, 120, 80, 120}, -1));
+                    } else {
+                        v.vibrate(new long[]{0, 120, 80, 120}, -1);
+                    }
+                }
             }
         } catch (Exception ignored) {}
     }
@@ -1633,7 +2467,27 @@ public class OverlayService extends Service {
     private TelemetrySnapshot sampleTelemetry() {
         TelemetrySnapshot snap = new TelemetrySnapshot();
 
+        refreshCpuAndGpuClocks();
         String cpu = readCpuLoad();
+
+        try {
+            Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bat != null) {
+                int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                if (lvl >= 0 && scale > 0) {
+                    batteryLevel = (lvl * 100) / scale;
+                }
+                int temp = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+                if (temp >= 0) {
+                    batteryTempTenths = temp;
+                }
+                int volt = bat.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+                if (volt > 0) {
+                    batteryVoltageMv = volt;
+                }
+            }
+        } catch (Throwable ignored) {}
 
         ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
         ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
@@ -1659,6 +2513,7 @@ public class OverlayService extends Service {
                 ? String.format(Locale.US, "%.1f°C", tempC)
                 : "N/A";
 
+        snap.batteryLevel = Math.max(0, batteryLevel);
         snap.currentTempC = tempC;
         snap.isThermalOverheat = (batteryTempTenths >= 410); // 41.0°C alert threshold
 
@@ -1703,7 +2558,6 @@ public class OverlayService extends Service {
                 if (pingMs >= 0) {
                     pingJitterMs = Math.abs(newPing - pingMs);
                 }
-                prevPingMs = pingMs;
                 pingMs = newPing;
             } else {
                 pingMs = -1;
@@ -1723,8 +2577,7 @@ public class OverlayService extends Service {
                 : "Offline";
 
         GameFpsInfo gameInfo = readSurfaceFlingerGameFps();
-        boolean isElevated = PrivilegeManager.getInstance(this).isElevated();
-        boolean hasTrueGameFps = isElevated && gameInfo.isActive && gameInfo.fps > 0;
+        boolean hasTrueGameFps = gameInfo.fps > 0;
         int activeFps = hasTrueGameFps ? gameInfo.fps : -1;
         int displayHz = (int) Math.round(hz > 0 ? hz : 120);
         String fpsText = hasTrueGameFps ? Integer.toString(activeFps) : "--";
@@ -1745,6 +2598,13 @@ public class OverlayService extends Service {
             if (lastActivePkg != null && !lastActivePkg.isEmpty()) {
                 GameExitStateRestorer.getInstance().onGameSessionStarted(this, lastActivePkg, false);
             }
+            long nowAdpfMs = android.os.SystemClock.elapsedRealtime();
+            if (nowAdpfMs - lastAdpfPollMs >= 10_000L) {
+                lastAdpfPollMs = nowAdpfMs;
+                cachedAdpfStatus = SmartTuningAnalyzer.readLiveThermalHeadroom(this);
+            }
+        } else {
+            cachedAdpfStatus = null;
         }
 
         // Feature 1: Multi-Zone Predictive Thermal Guardian & Early Throttle Alert
@@ -1789,6 +2649,16 @@ public class OverlayService extends Service {
             snap.throttleWarningMsg = null;
         }
 
+        if (cachedAdpfStatus != null && cachedAdpfStatus.isThrottleRisk()) {
+            snap.isEarlyThrottleRisk = true;
+            if (!snap.isThermalOverheat) {
+                snap.statusColor = 0xFFFF9100;
+            }
+            if (snap.throttleWarningMsg == null || snap.throttleWarningMsg.isEmpty()) {
+                snap.throttleWarningMsg = "ADPF Thermal: " + cachedAdpfStatus.getLabel();
+            }
+        }
+
         // Query extended engine metrics for 1% Low and Power wattage
         com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.LiveMetrics engineMetrics =
                 com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(this).getLatestMetrics();
@@ -1803,6 +2673,13 @@ public class OverlayService extends Service {
                 : ("DISPLAY    " + displayHzStr + "  (NO GAME FPS)\n");
         String gpu = gameInfo.isActive ? gameInfo.gpuLoad : "N/A";
         if (gameInfo.isActive && !"N/A".equals(gameInfo.cpuLoad)) cpu = gameInfo.cpuLoad;
+        snap.cpuUsage = !"N/A".equals(gameInfo.cpuLoad) ? gameInfo.cpuLoad
+                : cpu.endsWith("%") ? cpu : "--";
+        snap.gpuUsage = !"N/A".equals(gameInfo.gpuLoad) ? gameInfo.gpuLoad : "--";
+        if (mi.totalMem > 0 && mi.availMem >= 0 && mi.availMem <= mi.totalMem) {
+            snap.ramUsage = String.format(Locale.US, "%.1f/%.1f GB",
+                    (mi.totalMem - mi.availMem) / 1_000_000_000.0, mi.totalMem / 1_000_000_000.0);
+        }
 
         SharedPreferences mini = getSharedPreferences(PREFS, MODE_PRIVATE);
         StringBuilder strip = new StringBuilder(hasTrueGameFps ? ("FPS " + fpsText) : (displayHz + "Hz"))
@@ -1817,6 +2694,27 @@ public class OverlayService extends Service {
         snap.activeFps = activeFps;
         snap.hasTrueFps = hasTrueGameFps;
         snap.displayHz = displayHz;
+
+        // O(1) SessionBenchmarkRecorder for ALL active Game Space / known games
+        if (gameInfo.isActive && hasTrueGameFps && activeFps > 0) {
+            if (!SessionBenchmarkRecorder.isRecording()) {
+                String sessPkg = (lastActivePkg != null && !lastActivePkg.isEmpty()) ? lastActivePkg : gameInfo.game;
+                SessionBenchmarkRecorder.startSession(sessPkg, gameInfo.game, batteryLevel, tempC);
+            }
+            SessionBenchmarkRecorder.recordSample(activeFps, tempC, powerWatts);
+            sessionOutOfGameSeconds = 0;
+        } else if (SessionBenchmarkRecorder.isRecording()) {
+            if (BenchmarkEngine.isRecording() && hasTrueGameFps && activeFps > 0) {
+                SessionBenchmarkRecorder.recordSample(activeFps, tempC, powerWatts);
+                sessionOutOfGameSeconds = 0;
+            } else if (!gameInfo.isActive && !BenchmarkEngine.isRecording()) {
+                sessionOutOfGameSeconds++;
+                if (sessionOutOfGameSeconds >= 6) {
+                    sessionOutOfGameSeconds = 0;
+                    SessionBenchmarkRecorder.finishSession(batteryLevel);
+                }
+            }
+        }
 
         // Auto-Session Recording for Recognized Esports Games
         boolean isEsports = isEsportsGame(gameInfo.game);
@@ -1843,6 +2741,7 @@ public class OverlayService extends Service {
                 outOfGameSeconds++;
                 if (outOfGameSeconds >= 6) { // 6 consecutive seconds out of game
                     outOfGameSeconds = 0;
+                    SessionBenchmarkRecorder.finishSession(batteryLevel);
                     BenchmarkEngine.stopAndGenerateReport(this, tempC, batteryLevel);
                     try {
                         com.rk.lavadashboard.telemetry.data.GameSessionRecorder.getInstance(this).stopSession(this, tempC, batteryLevel);
@@ -1926,6 +2825,9 @@ public class OverlayService extends Service {
     }
 
     private void updateOverlayVisibility() {
+        if (dualWingCockpitView != null || tacticalBladeView != null) {
+            return;
+        }
         if (overlay != null) {
             overlay.setVisibility(View.VISIBLE);
         }
@@ -1942,6 +2844,7 @@ public class OverlayService extends Service {
 
     private GameFpsInfo readSurfaceFlingerGameFps() {
         GameFpsInfo info = new GameFpsInfo();
+        lastActivePkg = null;
 
         try {
             com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine engine =
@@ -1971,6 +2874,12 @@ public class OverlayService extends Service {
         String lower = pkg.toLowerCase(Locale.US);
         int slash = lower.indexOf('/');
         String cleanPkg = slash > 0 ? lower.substring(0, slash) : lower;
+        try {
+            Set<String> autoGames = getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet("auto_launch_games", null);
+            if (autoGames != null && autoGames.contains(cleanPkg)) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
         try {
             if (com.rk.lavadashboard.gameprofile.GameProfileCatalog.loadCatalog(this).containsKey(cleanPkg)) {
                 return true;
@@ -2010,22 +2919,6 @@ public class OverlayService extends Service {
             }
         }
         return pkg;
-    }
-
-    private int measurePingMs() {
-        long start = System.nanoTime();
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("1.1.1.1", 53), 750);
-            return (int) ((System.nanoTime() - start) / 1_000_000L);
-        } catch (Exception e) {
-            try (Socket s2 = new Socket()) {
-                long s2Start = System.nanoTime();
-                s2.connect(new InetSocketAddress("8.8.8.8", 53), 750);
-                return (int) ((System.nanoTime() - s2Start) / 1_000_000L);
-            } catch (Exception ignored) {
-                return -1;
-            }
-        }
     }
 
     private String readCpuLoad() {
@@ -2071,7 +2964,28 @@ public class OverlayService extends Service {
 
     private void stopOverlay() {
         isRunning = false;
-        isTouchLocked = false;
+        isTouchLocked.set(false);
+        if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false)) {
+            AppConfigStore.setBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false);
+            try {
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am != null) {
+                    am.setRingerMode(savedRingerMode != null ? savedRingerMode : AudioManager.RINGER_MODE_NORMAL);
+                    savedRingerMode = null;
+                }
+            } catch (Throwable ignored) {}
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL);
+                }
+            } catch (Throwable ignored) {}
+        }
+        SessionBenchmarkRecorder.finishSession(batteryLevel);
+        for (android.app.Dialog dialog : new java.util.ArrayList<>(ownedDialogs)) dialog.dismiss();
+        ownedDialogs.clear();
+        dismissDualWingCockpit();
+        hideMiniStatsStrip();
         hideCrosshair();
         hideNotes();
         hideBrowser();
@@ -2086,7 +3000,6 @@ public class OverlayService extends Service {
             overlay = null;
             panel = null;
             edgeHandleView = null;
-            edgeHandleChevron = null;
             edgeHandleFpsText = null;
             edgeHandleStatusDot = null;
             metricsView = null;
@@ -2112,7 +3025,13 @@ public class OverlayService extends Service {
 
     @Override
     public void onDestroy() {
+        if (threadMonitorDialog != null) threadMonitorDialog.dismiss();
         activeInstance = null;
+        if (fpsHandler != null) fpsHandler.removeCallbacksAndMessages(null);
+        fpsHandler = null;
+        if (fpsThread != null) fpsThread.quit();
+        fpsThread = null;
+        mainHandler.removeCallbacksAndMessages(null);
         stopChoreographer();
         try {
             com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(this).release();
@@ -2130,6 +3049,12 @@ public class OverlayService extends Service {
             } catch (Exception ignored) {}
             blockerReceiverRegistered = false;
         }
+        if (screenReceiverRegistered) {
+            try {
+                unregisterReceiver(screenStateReceiver);
+            } catch (Exception ignored) {}
+            screenReceiverRegistered = false;
+        }
         // Phase 6B: Force system state restoration on service destruction if session was active
         try {
             GameExitStateRestorer.getInstance().restoreSystemState(this, true);
@@ -2145,6 +3070,12 @@ public class OverlayService extends Service {
                 windowManager.removeView(dualWingCockpitView);
             } catch (Exception ignored) {}
             dualWingCockpitView = null;
+        }
+        if (tacticalBladeView != null && windowManager != null) {
+            try {
+                windowManager.removeView(tacticalBladeView);
+            } catch (Exception ignored) {}
+            tacticalBladeView = null;
         }
         super.onDestroy();
     }

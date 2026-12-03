@@ -38,16 +38,6 @@ while true; do
     if [ -n "$FOCUS" ]; then
         PKG=${FOCUS%%/*}
 
-        # Auto-Launch Dashboard Overlay if PKG is an added game in My Games
-        if [ -s "$AUTO_GAMES_FILE" ] && [ "$PKG" != "com.rk.lavadashboard" ] && [ "$PKG" != "com.android.launcher3" ]; then
-            if grep -q "$PKG" "$AUTO_GAMES_FILE" 2>/dev/null; then
-                RUNNING=$(dumpsys window windows 2>/dev/null | grep -c 'package=com.rk.lavadashboard')
-                if [ "$RUNNING" -eq 0 ]; then
-                    am start-foreground-service -a com.rk.lavadashboard.START -n com.rk.lavadashboard/.OverlayService >/dev/null 2>&1
-                fi
-            fi
-        fi
-
         # 4. SurfaceFlinger Game GPU Telemetry & Dual-Zone Thermal Engine
         if [ "$PKG" != "com.rk.lavadashboard" ] && [ "$PKG" != "NotificationShade" ] && [ "$PKG" != "StatusBar" ]; then
             BEST_FPS=0

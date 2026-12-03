@@ -48,9 +48,13 @@ build/
 # Test captures and logs
 tools/captures/
 *.png
+!app/src/**/*.png
 .kotlin/
 *.xml
+!app/src/**/*.xml
 *.tmp
+__jtest*.java
+_ui_dump.xml
 LavaGamingDashboard_*.zip
 .artifacts/
 .gemini/
