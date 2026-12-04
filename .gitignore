@@ -48,6 +48,7 @@ build/
 *.pem
 *-private.jwk
 private-key.jwk
+.wrangler/
 
 # Test captures, local helper scripts, and internal workspace files
 tools/
