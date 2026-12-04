@@ -20,13 +20,17 @@ Designed for near-stock Android 10–16 devices (engineered and field-tested on 
 
 ## Release Downloads (`v2.1.0`)
 
-- **Signed GitHub Full APK (`1.56 MiB` / `1,631,573` bytes R8-optimized)**:  
-  [Download from GitHub Releases (`v2.1.0`)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/releases/tag/v2.1.0)
+- **Signed GitHub Full Edition (`1.56 MiB` / `1,631,573` bytes R8-optimized)**: `LavaGameTurbo-v2.1.0-githubFull.apk` (Shizuku + GitHub JSON OTA updater)
+- **Signed Standard Android Edition (`1.56 MiB` / `1,631,573` bytes R8-optimized)**: `LavaGameTurbo-v2.1.0-playStore.apk` (Google Play APIs only; Shizuku & OTA updater disabled)
+- **Release Page**: [Download from GitHub Releases (`v2.1.0`)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/releases/tag/v2.1.0)
 - **Verify Integrity**:
   ```powershell
   Get-FileHash .\LavaGameTurbo-v2.1.0-githubFull.apk -Algorithm SHA256
+  Get-FileHash .\LavaGameTurbo-v2.1.0-playStore.apk -Algorithm SHA256
   ```
-  Compare against [`SHA256SUMS.txt`](./SHA256SUMS.txt) (`5c39d3233a193f27e642e3bfed2b802c3592ac7ca9d7e18ecaf53c2c287a61bd`).
+  Compare against [`SHA256SUMS.txt`](./SHA256SUMS.txt):
+  - `githubFull`: `eecc92896378062bef62e67b4eeb0ad3f2d515e7de8bd1b0248c031d8aa31ab4`
+  - `playStore`: `533e8d83e93a0a1bf9126259f752b80976d8486a4bd51c6434dc7abbef0181d6`
 
 ---
 

@@ -1,1 +1,2 @@
-5c39d3233a193f27e642e3bfed2b802c3592ac7ca9d7e18ecaf53c2c287a61bd  LavaGameTurbo-v2.1.0-githubFull.apk
+eecc92896378062bef62e67b4eeb0ad3f2d515e7de8bd1b0248c031d8aa31ab4  LavaGameTurbo-v2.1.0-githubFull.apk
+533e8d83e93a0a1bf9126259f752b80976d8486a4bd51c6434dc7abbef0181d6  LavaGameTurbo-v2.1.0-playStore.apk
