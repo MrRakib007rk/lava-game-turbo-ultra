@@ -43,7 +43,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix ".dev"
+            resValue "string", "app_name", "Game Turbo Dev"
+        }
         release {
+            resValue "string", "app_name", "Game Turbo Ultra"
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

@@ -44,6 +44,7 @@ public class PrivilegeManager {
             "moe.shizuku.privileged.api",
             "moe.shizuku.manager",
             "com.rk.lavadashboard",
+            BuildConfig.APPLICATION_ID,
             "com.android.systemui",
             "com.android.shell",
             "com.android.permissioncontroller"

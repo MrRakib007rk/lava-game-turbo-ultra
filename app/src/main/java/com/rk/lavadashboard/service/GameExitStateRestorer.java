@@ -7,6 +7,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
 
+import com.rk.lavadashboard.BuildConfig;
 import com.rk.lavadashboard.PerformanceGovernor;
 import com.rk.lavadashboard.display.GamingDpiManager;
 import com.rk.lavadashboard.display.GamingDpiManager.DensityState;
@@ -55,6 +56,7 @@ public class GameExitStateRestorer {
     private static final Set<String> TRANSIENT_WHITELIST = new HashSet<>(Arrays.asList(
             "com.android.systemui",
             "com.rk.lavadashboard",
+            BuildConfig.APPLICATION_ID,
             "com.google.android.permissioncontroller",
             "com.android.permissioncontroller",
             "android"

@@ -1,5 +1,6 @@
 package com.rk.lavadashboard.telemetry.engine;
 
+import com.rk.lavadashboard.BuildConfig;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 
 import android.content.Context;
@@ -207,6 +208,7 @@ public class SurfaceFlingerFpsMonitor {
         int slash = lower.indexOf('/');
         String cleanPkg = slash > 0 ? lower.substring(0, slash) : lower;
         if (cleanPkg.equals("com.rk.lavadashboard")
+                || cleanPkg.equals(BuildConfig.APPLICATION_ID)
                 || cleanPkg.equals("com.android.systemui")
                 || cleanPkg.equals("android")
                 || cleanPkg.contains("launcher")) {

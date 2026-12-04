@@ -680,6 +680,12 @@ private fun AboutPane(
     val fontFamily = theme.fontFamily
     var updateStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
     var entitlement by remember { mutableStateOf(EntitlementManager.getEntitlementState(context)) }
+    var devOverride by remember {
+        mutableIntStateOf(
+            if (BuildConfig.DEBUG) AppConfigStore.getInt(context, AppConfigStore.KEY_DEV_ENTITLEMENT_OVERRIDE, EntitlementManager.DEV_OVERRIDE_REAL)
+            else 0
+        )
+    }
     var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -687,6 +693,13 @@ private fun AboutPane(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 entitlement = EntitlementManager.getEntitlementState(context)
+                if (BuildConfig.DEBUG) {
+                    devOverride = AppConfigStore.getInt(
+                        context,
+                        AppConfigStore.KEY_DEV_ENTITLEMENT_OVERRIDE,
+                        EntitlementManager.DEV_OVERRIDE_REAL
+                    )
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -730,6 +743,63 @@ private fun AboutPane(
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("UNLOCK / MANAGE LICENSE", color = Color(ThemeManager.getOnAccentTextColor(context)), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                }
+            }
+        }
+
+        if (BuildConfig.DEBUG) {
+            item { SectionLabel("DEVELOPER TESTING (DEBUG ONLY)", accentColor, fontFamily) }
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cardColor)
+                        .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Simulate Entitlement State",
+                        color = textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily
+                    )
+                    Text(
+                        "Switch immediately between real evaluation, forced Pro, Day 28 banner, and expired soft-lock.",
+                        color = textSecondary,
+                        fontSize = 10.5.sp,
+                        fontFamily = fontFamily
+                    )
+                    val options = listOf(
+                        "REAL" to EntitlementManager.DEV_OVERRIDE_REAL,
+                        "FORCE PRO" to EntitlementManager.DEV_OVERRIDE_FORCE_PRO,
+                        "DAY 28" to EntitlementManager.DEV_OVERRIDE_SIMULATE_DAY_28,
+                        "EXPIRED" to EntitlementManager.DEV_OVERRIDE_SIMULATE_EXPIRED
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        options.forEach { (label, code) ->
+                            SelectableChip(
+                                label = label,
+                                selected = devOverride == code,
+                                cardColor = theme.surface,
+                                borderColor = borderColor,
+                                accentColor = accentColor,
+                                textPrimary = textPrimary,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    AppConfigStore.setInt(context, AppConfigStore.KEY_DEV_ENTITLEMENT_OVERRIDE, code)
+                                    devOverride = code
+                                    entitlement = EntitlementManager.getEntitlementState(context)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }

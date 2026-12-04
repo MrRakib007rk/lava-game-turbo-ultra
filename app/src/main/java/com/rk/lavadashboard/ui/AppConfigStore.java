@@ -56,6 +56,9 @@ public final class AppConfigStore {
     public static final String KEY_PRO_LICENSE_KEY = "ent_pro_license_key";
     public static final String KEY_PRO_LICENSE_ID = "ent_pro_license_id";
 
+    // Debug-only Entitlement Switcher (0 = Real, 1 = Force Pro, 2 = Day 28, 3 = Expired)
+    public static final String KEY_DEV_ENTITLEMENT_OVERRIDE = "dev_entitlement_override";
+
     private AppConfigStore() {}
 
     private static SharedPreferences prefs(Context context) {

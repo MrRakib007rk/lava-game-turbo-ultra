@@ -37,6 +37,10 @@ sealed class ActivationResult {
 object EntitlementManager {
 
     const val TRIAL_DAYS = 30
+    const val DEV_OVERRIDE_REAL = 0
+    const val DEV_OVERRIDE_FORCE_PRO = 1
+    const val DEV_OVERRIDE_SIMULATE_DAY_28 = 2
+    const val DEV_OVERRIDE_SIMULATE_EXPIRED = 3
     private const val DAY_MS = 24L * 60L * 60L * 1000L
     private const val SYNC_INTERVAL_MS = 12L * 60L * 60L * 1000L
     private const val HTTP_TIMEOUT_MS = 5000
@@ -61,6 +65,13 @@ object EntitlementManager {
     @JvmStatic
     fun getEntitlementState(context: Context): EntitlementState {
         val appCtx = context.applicationContext
+        if (BuildConfig.DEBUG) {
+            when (AppConfigStore.getInt(appCtx, AppConfigStore.KEY_DEV_ENTITLEMENT_OVERRIDE, DEV_OVERRIDE_REAL)) {
+                DEV_OVERRIDE_FORCE_PRO -> return EntitlementState.ProLifetime("DEV-DEBUG-PRO")
+                DEV_OVERRIDE_SIMULATE_DAY_28 -> return EntitlementState.TrialActive(2)
+                DEV_OVERRIDE_SIMULATE_EXPIRED -> return EntitlementState.TrialExpired
+            }
+        }
         val savedKey = AppConfigStore.getString(appCtx, AppConfigStore.KEY_PRO_LICENSE_KEY, "").trim()
         val spki = BuildConfig.LICENSE_PUBLIC_KEY_SPKI_B64.trim()
 
@@ -135,6 +146,9 @@ object EntitlementManager {
         val appCtx = context.applicationContext
         AppConfigStore.setString(appCtx, AppConfigStore.KEY_PRO_LICENSE_KEY, key)
         AppConfigStore.setString(appCtx, AppConfigStore.KEY_PRO_LICENSE_ID, licenseId)
+        if (BuildConfig.DEBUG) {
+            AppConfigStore.setInt(appCtx, AppConfigStore.KEY_DEV_ENTITLEMENT_OVERRIDE, DEV_OVERRIDE_REAL)
+        }
         cachedKey = key
         cachedSpki = spki
         cachedLicenseId = licenseId
