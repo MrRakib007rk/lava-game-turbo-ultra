@@ -1,21 +1,45 @@
 package com.rk.lavadashboard;
 
+import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
-import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import com.rk.lavadashboard.ui.ThemeManager;
 
 public class LegalPolicyDialog {
+
+    public static final String PRIVACY_POLICY_URL =
+            "https://github.com/MrRakib007rk/lava-game-turbo-ultra/blob/main/PRIVACY_POLICY.md";
+    public static final String TERMS_URL =
+            "https://github.com/MrRakib007rk/lava-game-turbo-ultra/blob/main/TERMS.md";
+
+    public static void openUrl(Context context, String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (!(context instanceof Activity)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            context.startActivity(intent);
+        } catch (Throwable ignored) {
+            Toast.makeText(context, "No browser app available", Toast.LENGTH_SHORT).show();
+        }
+    }
 
     public static final String TERMS_TEXT =
             "GAME TURBO ULTRA -- TERMS OF SERVICE\n" +
@@ -54,158 +78,220 @@ public class LegalPolicyDialog {
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float density = dm.density;
+        int dp20 = (int) (20 * density);
+        int dp14 = (int) (14 * density);
+        int dp10 = (int) (10 * density);
+        int dp8 = (int) (8 * density);
+
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT);
+            int dialogWidth = Math.min((int) (dm.widthPixels * 0.90f), (int) (720 * density));
+            dialog.getWindow().setLayout(dialogWidth, WindowManager.LayoutParams.WRAP_CONTENT);
         }
 
-        float density = context.getResources().getDisplayMetrics().density;
-        int dp24 = (int) (24 * density);
-        int dp16 = (int) (16 * density);
-        int dp12 = (int) (12 * density);
-        int dp8 = (int) (8 * density);
+        int surfaceColor = ThemeManager.getSurfaceColor(context);
+        int bgColor = ThemeManager.getBackgroundColor(context);
+        int cardColor = ThemeManager.getCardBackgroundColor(context);
+        int borderColor = ThemeManager.getCardBorderColor(context);
+        int textPrimary = ThemeManager.getTextPrimary(context);
+        int textSecondary = ThemeManager.getTextSecondary(context);
+        int accentColor = ThemeManager.getAccentColor(context);
+        int onAccentColor = ThemeManager.getOnAccentTextColor(context);
+        Typeface boldFont = ThemeManager.getTypeface(context, Typeface.BOLD);
+        Typeface regFont = ThemeManager.getTypeface(context, Typeface.NORMAL);
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF101728);
-        bg.setCornerRadius(18 * density);
-        bg.setStroke((int) (1.5f * density), 0xFF00E5FF);
-        root.setBackground(bg);
-        root.setPadding(dp24, dp24, dp24, dp24);
+        GradientDrawable rootBg = new GradientDrawable();
+        rootBg.setColor(surfaceColor);
+        rootBg.setCornerRadius(16 * density);
+        rootBg.setStroke((int) Math.max(1f, 1.5f * density), accentColor);
+        root.setBackground(rootBg);
+        root.setPadding(dp20, dp14, dp20, dp14);
 
-        // Dialog Title
         TextView title = new TextView(context);
         title.setText("LEGAL & PRIVACY POLICIES");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(textPrimary);
+        title.setTextSize(16.5f);
+        title.setTypeface(boldFont);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
 
         TextView subTitle = new TextView(context);
-        subTitle.setText("Developer: RK GamerXtec • Game Turbo Ultra");
-        subTitle.setTextColor(0xFF00E5FF);
-        subTitle.setTextSize(11.5f);
-        subTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        subTitle.setText("Developer: RK GamerXtec  •  Game Turbo Ultra");
+        subTitle.setTextColor(accentColor);
+        subTitle.setTextSize(11f);
+        subTitle.setTypeface(boldFont);
         subTitle.setGravity(Gravity.CENTER);
-        subTitle.setPadding(0, dp8 / 2, 0, dp16);
+        subTitle.setPadding(0, dp8 / 3, 0, dp10);
         root.addView(subTitle);
 
-        // Tab Switcher Row
         LinearLayout tabRow = new LinearLayout(context);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setPadding(0, 0, 0, dp12);
+        tabRow.setPadding(0, 0, 0, dp10);
 
         Button btnTabTerms = new Button(context);
-        btnTabTerms.setText("Terms & Conditions");
-        btnTabTerms.setTextSize(11.5f);
+        btnTabTerms.setText("TERMS & CONDITIONS");
+        btnTabTerms.setTextSize(11f);
         btnTabTerms.setAllCaps(false);
 
         Button btnTabPrivacy = new Button(context);
-        btnTabPrivacy.setText("Privacy Policy");
-        btnTabPrivacy.setTextSize(11.5f);
+        btnTabPrivacy.setText("PRIVACY POLICY");
+        btnTabPrivacy.setTextSize(11f);
         btnTabPrivacy.setAllCaps(false);
 
-        LinearLayout.LayoutParams lpTab = new LinearLayout.LayoutParams(0, (int) (40 * density), 1.0f);
+        LinearLayout.LayoutParams lpTab = new LinearLayout.LayoutParams(0, (int) (38 * density), 1.0f);
         lpTab.setMargins(0, 0, dp8 / 2, 0);
         tabRow.addView(btnTabTerms, lpTab);
 
-        LinearLayout.LayoutParams lpTab2 = new LinearLayout.LayoutParams(0, (int) (40 * density), 1.0f);
+        LinearLayout.LayoutParams lpTab2 = new LinearLayout.LayoutParams(0, (int) (38 * density), 1.0f);
         lpTab2.setMargins(dp8 / 2, 0, 0, 0);
         tabRow.addView(btnTabPrivacy, lpTab2);
 
         root.addView(tabRow);
 
-        // Content Scroll Area
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
 
+        int scrollHeight = Math.min(
+                (int) (320 * density),
+                Math.max((int) (130 * density), (int) (dm.heightPixels * 0.44f)));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, (int) (320 * density));
-        scrollLp.setMargins(0, 0, 0, dp16);
+                LinearLayout.LayoutParams.MATCH_PARENT, scrollHeight);
+        scrollLp.setMargins(0, 0, 0, dp14);
 
         GradientDrawable scrollBg = new GradientDrawable();
-        scrollBg.setColor(0xFF080C1E);
+        scrollBg.setColor(bgColor);
         scrollBg.setCornerRadius(12 * density);
-        scrollBg.setStroke((int) (1 * density), 0x3300E5FF);
+        scrollBg.setStroke((int) Math.max(1f, density), borderColor);
         scroll.setBackground(scrollBg);
-        scroll.setPadding(dp12, dp12, dp12, dp12);
+        scroll.setPadding(dp10, dp10, dp10, dp10);
 
         TextView tvContent = new TextView(context);
-        tvContent.setTextColor(0xFFECEFF1);
-        tvContent.setTextSize(12f);
+        tvContent.setTextColor(textPrimary);
+        tvContent.setTextSize(11.5f);
+        tvContent.setTypeface(regFont);
         tvContent.setLineSpacing(3 * density, 1.0f);
         scroll.addView(tvContent);
 
         root.addView(scroll, scrollLp);
 
-        // Close Button
-        Button btnClose = new Button(context);
-        btnClose.setText("I ACCEPT & UNDERSTAND");
-        btnClose.setTextColor(Color.WHITE);
-        btnClose.setTextSize(13f);
-        btnClose.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout footerRow = new LinearLayout(context);
+        footerRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        GradientDrawable btnBg = new GradientDrawable();
-        btnBg.setColor(0xFF00C853);
-        btnBg.setCornerRadius(12 * density);
-        btnClose.setBackground(btnBg);
+        Button btnClose = new Button(context);
+        btnClose.setText("CLOSE");
+        btnClose.setTextColor(textPrimary);
+        btnClose.setTextSize(11.5f);
+        btnClose.setTypeface(boldFont);
+        btnClose.setAllCaps(false);
+
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setColor(cardColor);
+        closeBg.setCornerRadius(10 * density);
+        closeBg.setStroke((int) Math.max(1f, density), borderColor);
+        btnClose.setBackground(closeBg);
         btnClose.setOnClickListener(v -> dialog.dismiss());
 
-        root.addView(btnClose, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, (int) (46 * density)));
+        LinearLayout.LayoutParams lpClose = new LinearLayout.LayoutParams(0, (int) (40 * density), 1.0f);
+        lpClose.setMargins(0, 0, dp8 / 2, 0);
+        footerRow.addView(btnClose, lpClose);
+
+        Button btnOpenGitHub = new Button(context);
+        btnOpenGitHub.setText("OPEN ON GITHUB");
+        btnOpenGitHub.setTextColor(onAccentColor);
+        btnOpenGitHub.setTextSize(11.5f);
+        btnOpenGitHub.setTypeface(boldFont);
+        btnOpenGitHub.setAllCaps(false);
+
+        GradientDrawable githubBg = new GradientDrawable();
+        githubBg.setColor(accentColor);
+        githubBg.setCornerRadius(10 * density);
+        btnOpenGitHub.setBackground(githubBg);
+
+        LinearLayout.LayoutParams lpGithub = new LinearLayout.LayoutParams(0, (int) (40 * density), 1.0f);
+        lpGithub.setMargins(dp8 / 2, 0, 0, 0);
+        footerRow.addView(btnOpenGitHub, lpGithub);
+
+        root.addView(footerRow);
 
         final boolean[] isTermsSelected = new boolean[]{!showPrivacyFirst};
+        final int[] liveAccent = new int[]{accentColor};
 
-        Runnable updateTabs = () -> {
+        Runnable applyTabVisuals = () -> {
             GradientDrawable activeBg = new GradientDrawable();
-            activeBg.setColor(0xFF00E5FF);
+            activeBg.setColor(liveAccent[0]);
             activeBg.setCornerRadius(10 * density);
 
             GradientDrawable inactiveBg = new GradientDrawable();
-            inactiveBg.setColor(0xFF1B2838);
+            inactiveBg.setColor(cardColor);
             inactiveBg.setCornerRadius(10 * density);
+            inactiveBg.setStroke((int) Math.max(1f, density), borderColor);
 
             if (isTermsSelected[0]) {
                 btnTabTerms.setBackground(activeBg);
-                btnTabTerms.setTextColor(Color.BLACK);
-                btnTabTerms.setTypeface(Typeface.DEFAULT_BOLD);
+                btnTabTerms.setTextColor(onAccentColor);
+                btnTabTerms.setTypeface(boldFont);
 
                 btnTabPrivacy.setBackground(inactiveBg);
-                btnTabPrivacy.setTextColor(0xFF90A4AE);
-                btnTabPrivacy.setTypeface(Typeface.DEFAULT);
-
-                tvContent.setText(TERMS_TEXT);
+                btnTabPrivacy.setTextColor(textSecondary);
+                btnTabPrivacy.setTypeface(regFont);
             } else {
                 btnTabPrivacy.setBackground(activeBg);
-                btnTabPrivacy.setTextColor(Color.BLACK);
-                btnTabPrivacy.setTypeface(Typeface.DEFAULT_BOLD);
+                btnTabPrivacy.setTextColor(onAccentColor);
+                btnTabPrivacy.setTypeface(boldFont);
 
                 btnTabTerms.setBackground(inactiveBg);
-                btnTabTerms.setTextColor(0xFF90A4AE);
-                btnTabTerms.setTypeface(Typeface.DEFAULT);
-
-                tvContent.setText(PRIVACY_TEXT);
+                btnTabTerms.setTextColor(textSecondary);
+                btnTabTerms.setTypeface(regFont);
             }
+        };
+
+        Runnable updateContentAndTabs = () -> {
+            applyTabVisuals.run();
+            tvContent.setText(isTermsSelected[0] ? TERMS_TEXT : PRIVACY_TEXT);
             scroll.scrollTo(0, 0);
         };
 
         btnTabTerms.setOnClickListener(v -> {
             isTermsSelected[0] = true;
-            updateTabs.run();
+            updateContentAndTabs.run();
         });
 
         btnTabPrivacy.setOnClickListener(v -> {
             isTermsSelected[0] = false;
-            updateTabs.run();
+            updateContentAndTabs.run();
         });
 
-        updateTabs.run();
+        btnOpenGitHub.setOnClickListener(v ->
+                openUrl(context, isTermsSelected[0] ? TERMS_URL : PRIVACY_POLICY_URL));
+
+        ValueAnimator rgbAnimator = ThemeManager.isRgbTheme(context)
+                ? ThemeManager.createRgbHueAnimator(context, anim -> {
+                    float hue = (float) anim.getAnimatedValue();
+                    int dyn = ThemeManager.getRgbSpectrumColor(hue);
+                    liveAccent[0] = dyn;
+                    rootBg.setStroke((int) Math.max(1f, 1.5f * density), dyn);
+                    subTitle.setTextColor(dyn);
+                    githubBg.setColor(dyn);
+                    applyTabVisuals.run();
+                })
+                : null;
+
+        dialog.setOnDismissListener(ignored -> {
+            if (rgbAnimator != null) {
+                rgbAnimator.cancel();
+            }
+        });
+
+        updateContentAndTabs.run();
         dialog.setContentView(root);
         dialog.show();
+        if (rgbAnimator != null) {
+            rgbAnimator.start();
+        }
     }
 }

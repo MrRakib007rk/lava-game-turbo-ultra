@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -27,13 +26,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -303,7 +308,7 @@ private fun SettingsScreen(
                             },
                             onRootToggleChanged = onThemeOrLayoutChanged
                         )
-                        SettingsCategory.ABOUT -> AboutPane(cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily, onCheckUpdates)
+                        SettingsCategory.ABOUT -> AboutPane(theme, onCheckUpdates)
                     }
                 }
             }
@@ -656,15 +661,26 @@ private fun PrivilegePane(
     }
 }
 
+private enum class LegalDocType(val title: String, val text: String, val url: String) {
+    PRIVACY("PRIVACY POLICY", LegalPolicyDialog.PRIVACY_TEXT, LegalPolicyDialog.PRIVACY_POLICY_URL),
+    TERMS("TERMS & CONDITIONS", LegalPolicyDialog.TERMS_TEXT, LegalPolicyDialog.TERMS_URL)
+}
+
 @Composable
 private fun AboutPane(
-    cardColor: Color, borderColor: Color, accentColor: Color,
-    textPrimary: Color, textSecondary: Color, fontFamily: FontFamily,
+    theme: LavaComposeTheme,
     onCheckUpdates: ((String) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    val cardColor = theme.card
+    val borderColor = theme.border
+    val accentColor = theme.accent
+    val textPrimary = theme.textPrimary
+    val textSecondary = theme.textSecondary
+    val fontFamily = theme.fontFamily
     var updateStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
     var entitlement by remember { mutableStateOf(EntitlementManager.getEntitlementState(context)) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -766,12 +782,10 @@ private fun AboutPane(
                     textPrimary = textPrimary,
                     textSecondary = textSecondary,
                     fontFamily = fontFamily,
-                    onClick = {
-                        openLegalUrl(context, "https://github.com/MrRakib007rk/lava-game-turbo-ultra/blob/main/PRIVACY_POLICY.md")
-                    }
+                    onClick = { activeLegalDoc = LegalDocType.PRIVACY }
                 )
                 LegalLinkRow(
-                    title = "TERMS OF SERVICE",
+                    title = "TERMS & CONDITIONS",
                     subtitle = "30-day trial, lifetime Pro license, and usage disclaimer",
                     cardColor = cardColor,
                     borderColor = borderColor,
@@ -779,19 +793,133 @@ private fun AboutPane(
                     textPrimary = textPrimary,
                     textSecondary = textSecondary,
                     fontFamily = fontFamily,
-                    onClick = {
-                        openLegalUrl(context, "https://github.com/MrRakib007rk/lava-game-turbo-ultra/blob/main/TERMS.md")
-                    }
+                    onClick = { activeLegalDoc = LegalDocType.TERMS }
                 )
+            }
+        }
+    }
+
+    activeLegalDoc?.let { doc ->
+        LegalDocumentDialog(
+            doc = doc,
+            theme = theme,
+            onDismiss = { activeLegalDoc = null }
+        )
+    }
+}
+
+@Composable
+private fun LegalDocumentDialog(
+    doc: LegalDocType,
+    theme: LavaComposeTheme,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 720.dp)
+                .fillMaxHeight(0.88f)
+                .heightIn(max = 540.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(theme.surface)
+                .border(1.5.dp, theme.accent, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = doc.title,
+                    color = theme.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = theme.fontFamily
+                )
+                Text(
+                    text = "GAME TURBO ULTRA",
+                    color = theme.accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    fontFamily = theme.fontFamily
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(theme.background)
+                    .border(1.dp, theme.border, RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = doc.text,
+                    color = theme.textPrimary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    fontFamily = theme.fontFamily
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedButton(
                     onClick = {
                         if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
-                        LegalPolicyDialog.show(context, false)
+                        onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 38.dp),
+                    border = BorderStroke(1.dp, theme.border),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = theme.card,
+                        contentColor = theme.textPrimary
+                    ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("VIEW IN-APP LEGAL SUMMARY", color = textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                    Text(
+                        text = "CLOSE",
+                        color = theme.textPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = theme.fontFamily
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                        LegalPolicyDialog.openUrl(context, doc.url)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 38.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = theme.accent,
+                        contentColor = Color(ThemeManager.getOnAccentTextColor(context))
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "OPEN ON GITHUB",
+                        color = Color(ThemeManager.getOnAccentTextColor(context)),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = theme.fontFamily
+                    )
                 }
             }
         }
@@ -829,18 +957,7 @@ private fun LegalLinkRow(
             Text(subtitle, color = textSecondary, fontSize = 10.5.sp, fontFamily = fontFamily)
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text("OPEN ->", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
-    }
-}
-
-private fun openLegalUrl(context: Context, url: String) {
-    try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    } catch (_: Throwable) {
-        Toast.makeText(context, "No browser app available", Toast.LENGTH_SHORT).show()
+        Text("VIEW ->", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
     }
 }
 
