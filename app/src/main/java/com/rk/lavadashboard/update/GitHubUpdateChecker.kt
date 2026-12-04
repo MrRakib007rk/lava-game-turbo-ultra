@@ -115,7 +115,7 @@ object GitHubUpdateChecker {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "LavaGameTurbo/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "GameTurboUltra/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Accept", "application/json")
             }
             val code = conn.responseCode

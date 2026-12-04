@@ -289,7 +289,7 @@ public class EsportsAudioEngine {
         headerRow.setPadding(0, 0, 0, dp(activityContext, 10));
 
         TextView tvTitle = new TextView(activityContext);
-        tvTitle.setText("LAVA // ESPORTS AUDIO EQUALIZER");
+        tvTitle.setText("GAME TURBO // ESPORTS AUDIO EQUALIZER");
         tvTitle.setTextColor(textPrimary);
         tvTitle.setTextSize(14f);
         tvTitle.setLetterSpacing(0.08f);

@@ -284,7 +284,14 @@ private fun MatchHistoryContent(
                         theme = theme,
                         isExporting = isExporting,
                         onExportShare = {
-                            if (!isExporting) {
+                            if (!com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(context)) {
+                                Toast.makeText(
+                                    context,
+                                    "30-day Pro trial expired -- unlock Pro to export PNG cards",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(context)
+                            } else if (!isExporting) {
                                 isExporting = true
                                 scope.launch {
                                     val pngFile = withContext(Dispatchers.IO) {

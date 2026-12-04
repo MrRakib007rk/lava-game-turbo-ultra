@@ -158,7 +158,7 @@ private fun SetupWizardContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "LAVA // GAME TURBO SETUP",
+                text = "GAME TURBO ULTRA // SETUP",
                 color = theme.textPrimary,
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.Bold,

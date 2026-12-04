@@ -58,6 +58,8 @@ import com.rk.lavadashboard.display.GamingDpiManager;
 import com.rk.lavadashboard.gameprofile.SmartTuningAnalyzer;
 import com.rk.lavadashboard.service.GameExitStateRestorer;
 import com.rk.lavadashboard.ui.ThemeManager;
+import com.rk.lavadashboard.telemetry.engine.CpuClusterTopology;
+import com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 import com.rk.lavadashboard.ui.AppConfigStore;
 import com.rk.lavadashboard.ui.CrosshairConfig;
@@ -180,6 +182,7 @@ public class OverlayService extends Service {
     private volatile float cachedLittleGhz = -1f;
     private volatile String cachedDualCpuCompact = "-- GHz";
     private volatile String cachedGpuClock = "--";
+    private volatile CpuClusterTopology cpuTopology;
     private long lastRxBytes = 0L;
     private long lastNetSampleMs = 0L;
     private String cachedNetSpeed = "0 KB/s";
@@ -375,6 +378,7 @@ public class OverlayService extends Service {
         super.onCreate();
         activeInstance = this;
         isRunning = true;
+        GameTurboTileService.requestTileSync(this);
         isTouchLocked.set(false);
         isCrosshairActive.set(false);
         isNotesActive.set(false);
@@ -383,6 +387,7 @@ public class OverlayService extends Service {
         PerformanceGovernor.init(this);
         NetworkGovernor.init(this);
         com.rk.lavadashboard.telemetry.engine.HardwareTelemetryEngine.getInstance(this);
+        cpuTopology = DevicePlatformHelper.discoverCpuClusterTopology(this);
         NotificationBlockerHelper.initDefaultsIfNeeded(this);
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         createChannel();
@@ -460,7 +465,23 @@ public class OverlayService extends Service {
             return START_STICKY;
         }
 
+        if (!com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(this)) {
+            stopOverlay();
+            stopForegroundCompat();
+            stopSelf();
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null || pm.isInteractive()) {
+                Toast.makeText(this, "30-day Pro trial expired -- unlock Pro to use HUD", Toast.LENGTH_SHORT).show();
+                com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(this);
+            }
+            return START_NOT_STICKY;
+        }
+
         startForegroundWithNotification();
+        if (!isRunning) {
+            isRunning = true;
+            GameTurboTileService.requestTileSync(this);
+        }
 
         if (overlay == null) {
             showOverlay();
@@ -522,6 +543,11 @@ public class OverlayService extends Service {
 
     public void toggleCrosshair() {
         boolean active = !isCrosshairActive.get();
+        if (active && !com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(this)) {
+            Toast.makeText(this, "30-day Pro trial expired -- unlock Pro for Crosshair Studio", Toast.LENGTH_SHORT).show();
+            com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(this);
+            return;
+        }
         isCrosshairActive.set(active);
         if (active) {
             showCrosshair();
@@ -985,7 +1011,7 @@ public class OverlayService extends Service {
         headerRow.addView(statusDot);
 
         headerText = new TextView(this);
-        headerText.setText("LAVA TURBO HUD  •  −");
+        headerText.setText("GAME TURBO HUD  •  −");
         headerText.setTextColor(Color.WHITE);
         headerText.setTextSize(11.5f);
         headerText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
@@ -1102,11 +1128,11 @@ public class OverlayService extends Service {
             if (expanded) {
                 metricsView.setVisibility(View.VISIBLE);
                 footerControls.setVisibility(isTouchLocked.get() ? View.GONE : View.VISIBLE);
-                headerText.setText("LAVA TURBO HUD  •  −");
+                headerText.setText("GAME TURBO HUD  •  −");
             } else {
                 metricsView.setVisibility(View.GONE);
                 footerControls.setVisibility(View.GONE);
-                headerText.setText("LAVA TURBO HUD  •  +");
+                headerText.setText("GAME TURBO HUD  •  +");
             }
             if (bgHandler != null) { bgHandler.removeCallbacks(refreshTask); bgHandler.post(refreshTask); }
         });
@@ -1456,7 +1482,7 @@ public class OverlayService extends Service {
                 .putBoolean("is_minimized_to_edge", true)
                 .putBoolean("is_docked_on_right_edge", isDockedOnRightEdge)
                 .apply();
-        Toast.makeText(this, "Lava HUD docked to edge tab. Pull inward to open.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Game Turbo HUD docked to edge tab. Pull inward to open.", Toast.LENGTH_SHORT).show();
     }
 
     private void expandHudFromEdge() {
@@ -1472,6 +1498,11 @@ public class OverlayService extends Service {
 
     private void showDualWingCockpit() {
         if (windowManager == null) return;
+        if (!com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(this)) {
+            Toast.makeText(this, "30-day Pro trial expired -- unlock Pro to use HUD", Toast.LENGTH_SHORT).show();
+            com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(this);
+            return;
+        }
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastCockpitToggleMs < 400L) {
             return;
@@ -1999,6 +2030,7 @@ public class OverlayService extends Service {
             return;
         }
         if (miniStatsStripView != null || windowManager == null) return;
+        if (!com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(this)) return;
         try {
             miniStatsStripView = new MiniStatsStripView(this);
             int overlayType = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -2172,26 +2204,11 @@ public class OverlayService extends Service {
     }
 
     private String readSysfsLineDirectFirst(String path) {
-        try (BufferedReader br = new BufferedReader(new FileReader(path))) {
-            String line = br.readLine();
-            if (line != null && !line.trim().isEmpty()) {
-                return line.trim();
-            }
-        } catch (Exception ignored) {}
-        try {
-            PrivilegeManager pm = PrivilegeManager.getInstance(OverlayService.this);
-            if (pm.isElevated()) {
-                String raw = pm.readSysNode(path);
-                if (raw != null && !raw.trim().isEmpty()) {
-                    return raw.trim();
-                }
-            }
-        } catch (Throwable ignored) {}
-        return null;
+        return DevicePlatformHelper.readSysfsLineDirectFirst(OverlayService.this, path);
     }
 
     private float readClusterGhz(String primaryPath, String fallbackPath) {
-        String raw = readSysfsLineDirectFirst(primaryPath);
+        String raw = primaryPath != null ? readSysfsLineDirectFirst(primaryPath) : null;
         if ((raw == null || raw.isEmpty()) && fallbackPath != null) {
             raw = readSysfsLineDirectFirst(fallbackPath);
         }
@@ -2208,12 +2225,17 @@ public class OverlayService extends Service {
 
     private void refreshCpuAndGpuClocks() {
         try {
-            float big = readClusterGhz(
-                    "/sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq",
-                    "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq");
+            CpuClusterTopology topo = cpuTopology;
+            if (topo == null) {
+                topo = DevicePlatformHelper.discoverCpuClusterTopology(this);
+                cpuTopology = topo;
+            }
             float little = readClusterGhz(
-                    "/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq",
-                    "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
+                    topo.getLittleCurFreqPath(),
+                    topo.getLittleFallbackCurFreqPath());
+            float big = (topo.getBigCurFreqPath() != null)
+                    ? readClusterGhz(topo.getBigCurFreqPath(), topo.getBigFallbackCurFreqPath())
+                    : -1f;
             cachedBigGhz = big;
             cachedLittleGhz = little;
             if (big > 0f) {
@@ -2404,7 +2426,7 @@ public class OverlayService extends Service {
                         headerText.setText(snap.throttleWarningMsg);
                         headerText.setTextColor(snap.statusColor);
                     } else {
-                        headerText.setText(isTouchLocked.get() ? "LAVA TURBO HUD [LOCKED]" : "LAVA TURBO HUD  •  −");
+                        headerText.setText(isTouchLocked.get() ? "GAME TURBO HUD [LOCKED]" : "GAME TURBO HUD  •  −");
                         headerText.setTextColor(carbonFibre ? ThemeManager.getAccentColor(this) : Color.WHITE);
                     }
                 }
@@ -2963,7 +2985,11 @@ public class OverlayService extends Service {
     }
 
     private void stopOverlay() {
+        boolean wasRunning = isRunning;
         isRunning = false;
+        if (wasRunning) {
+            GameTurboTileService.requestTileSync(this);
+        }
         isTouchLocked.set(false);
         if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false)) {
             AppConfigStore.setBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false);
@@ -3076,6 +3102,10 @@ public class OverlayService extends Service {
                 windowManager.removeView(tacticalBladeView);
             } catch (Exception ignored) {}
             tacticalBladeView = null;
+        }
+        if (isRunning) {
+            isRunning = false;
+            GameTurboTileService.requestTileSync(this);
         }
         super.onDestroy();
     }

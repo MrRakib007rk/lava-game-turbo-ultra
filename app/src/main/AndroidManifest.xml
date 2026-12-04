@@ -34,7 +34,7 @@
     <application
         android:name=".DashboardApplication"
         android:allowBackup="false"
-        android:label="Game Turbo Ultra"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
@@ -55,7 +55,11 @@
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".telemetry.ui.SessionAnalyticsActivity"
@@ -111,6 +115,13 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <activity
+            android:name=".ui.ProUnlockActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <service
             android:name=".OverlayService"
             android:exported="false"
@@ -121,17 +132,19 @@
                 android:value="User-started floating device performance dashboard for gaming telemetry" />
         </service>
 
-        <!-- Feature 3: Game Turbo Quick Settings Tile (Android 7.0+ / API 24+) -->
-        <!-- User adds tile via: Settings → Display → Quick Settings → Edit → drag "Game Turbo" -->
+        <!-- Game Turbo Quick Settings Tile (Android 7.0+ / API 24+) -->
         <service
             android:name=".GameTurboTileService"
             android:label="Game Turbo"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_qs_game_turbo"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
 
         <!-- Notification Blocker / Gaming DND Shield Service -->

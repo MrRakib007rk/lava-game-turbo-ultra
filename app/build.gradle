@@ -24,6 +24,10 @@ android {
             buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"PLAY_STORE\""
             buildConfigField "boolean", "ENABLE_GITHUB_UPDATER", "false"
             buildConfigField "String", "UPDATE_JSON_URL", "\"\""
+            buildConfigField "boolean", "ENABLE_EXTERNAL_PAYMENT", "false"
+            buildConfigField "String", "LICENSE_API_URL", "\"\""
+            buildConfigField "String", "RAZORPAY_PAYMENT_URL", "\"\""
+            buildConfigField "String", "LICENSE_PUBLIC_KEY_SPKI_B64", "\"\""
         }
         githubFull {
             dimension "distribution"
@@ -31,6 +35,10 @@ android {
             buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"GITHUB_FULL\""
             buildConfigField "boolean", "ENABLE_GITHUB_UPDATER", "true"
             buildConfigField "String", "UPDATE_JSON_URL", "\"https://raw.githubusercontent.com/MrRakib007rk/lava-game-turbo-ultra/main/update.json\""
+            buildConfigField "boolean", "ENABLE_EXTERNAL_PAYMENT", "true"
+            buildConfigField "String", "LICENSE_API_URL", "\"\""
+            buildConfigField "String", "RAZORPAY_PAYMENT_URL", "\"\""
+            buildConfigField "String", "LICENSE_PUBLIC_KEY_SPKI_B64", "\"\""
         }
     }
 

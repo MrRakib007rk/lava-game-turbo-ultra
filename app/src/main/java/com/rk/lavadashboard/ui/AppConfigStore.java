@@ -49,6 +49,13 @@ public final class AppConfigStore {
     // First-Launch Setup Checklist
     public static final String KEY_SETUP_COMPLETED = "onboarding_setup_completed";
 
+    // 30-Day Soft-Lock Trial & Pro ECDSA License
+    public static final String KEY_TRIAL_FIRST_SEEN_MS = "ent_trial_first_seen_ms";
+    public static final String KEY_TRIAL_MAX_SEEN_MS = "ent_trial_max_seen_ms";
+    public static final String KEY_TRIAL_LAST_SYNC_MS = "ent_trial_last_sync_ms";
+    public static final String KEY_PRO_LICENSE_KEY = "ent_pro_license_key";
+    public static final String KEY_PRO_LICENSE_ID = "ent_pro_license_id";
+
     private AppConfigStore() {}
 
     private static SharedPreferences prefs(Context context) {

@@ -142,6 +142,15 @@ class CrosshairOverlayView(context: Context) : View(context) {
             activePkg: String?,
             onChanged: ((CrosshairConfig) -> Unit)?
         ) {
+            if (!com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(context)) {
+                android.widget.Toast.makeText(
+                    context,
+                    "30-day Pro trial expired -- unlock Pro for Crosshair Studio",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(context)
+                return
+            }
             val d = context.resources.displayMetrics.density
             fun dp(v: Int): Int = (v * d).roundToInt()
 

@@ -467,12 +467,14 @@ public class PerformanceGovernor {
                 if (applyProfile == null) setMode(context, MODE_TURBO);
                 else applyProfile.run();
 
-                context.getSharedPreferences(OverlayService.PREFS, Context.MODE_PRIVATE).edit()
-                        .putBoolean("is_minimized_to_edge", true).apply();
-                if (OverlayService.activeInstance != null) OverlayService.activeInstance.minimizeHudToEdge();
-                Intent serviceIntent = new Intent(context, OverlayService.class);
-                serviceIntent.setAction(OverlayService.ACTION_START);
-                context.startForegroundService(serviceIntent);
+                if (com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(context)) {
+                    context.getSharedPreferences(OverlayService.PREFS, Context.MODE_PRIVATE).edit()
+                            .putBoolean("is_minimized_to_edge", true).apply();
+                    if (OverlayService.activeInstance != null) OverlayService.activeInstance.minimizeHudToEdge();
+                    Intent serviceIntent = new Intent(context, OverlayService.class);
+                    serviceIntent.setAction(OverlayService.ACTION_START);
+                    context.startForegroundService(serviceIntent);
+                }
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(launchIntent);
             } catch (RuntimeException e) {

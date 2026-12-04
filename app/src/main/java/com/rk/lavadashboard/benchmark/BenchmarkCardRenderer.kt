@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper
 import com.rk.lavadashboard.ui.ThemeManager
 import java.io.File
 import java.io.FileOutputStream
@@ -146,7 +147,7 @@ object BenchmarkCardRenderer {
             typeface = regFont
             textAlign = Paint.Align.RIGHT
         }
-        canvas.drawText("DURATION $durationStr  |  ${resolveDeviceAndSocLabel()}", CARD_W - 44f, 54f, metaPaint)
+        canvas.drawText("DURATION $durationStr  |  ${DevicePlatformHelper.resolveDeviceAndSocLabel()}", CARD_W - 44f, 54f, metaPaint)
         canvas.drawText("${summary.sampleCount} FPS SAMPLES  |  MIN ${summary.minFps}  MAX ${summary.maxFps}", CARD_W - 44f, 94f, metaPaint)
 
         // 4 KPI Tiles
@@ -312,20 +313,5 @@ object BenchmarkCardRenderer {
         } catch (_: Throwable) {
             // Gallery copy is best-effort; cacheFile share still succeeds via FileProvider.
         }
-    }
-
-    private fun resolveDeviceAndSocLabel(): String {
-        val model = Build.MODEL?.trim().orEmpty().ifEmpty { "Android Device" }
-        val rawSoc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Build.SOC_MODEL?.trim().orEmpty().ifEmpty { Build.HARDWARE?.trim().orEmpty() }
-        } else {
-            Build.HARDWARE?.trim().orEmpty()
-        }
-        val socLabel = when {
-            rawSoc.contains("MT6878", ignoreCase = true) -> "Dimensity 7300"
-            rawSoc.isNotBlank() -> rawSoc
-            else -> "Unknown SoC"
-        }
-        return "$model \u2022 $socLabel"
     }
 }

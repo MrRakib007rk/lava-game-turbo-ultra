@@ -1,4 +1,4 @@
-# Lava // Game Turbo Ultra
+# Game Turbo Ultra
 
 [![Release](https://img.shields.io/github/v/release/MrRakib007rk/lava-game-turbo-ultra?label=release&color=00E5FF)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/releases/latest)
 [![Android CI](https://img.shields.io/github/actions/workflow/status/MrRakib007rk/lava-game-turbo-ultra/android-build.yml?label=android%20build)](https://github.com/MrRakib007rk/lava-game-turbo-ultra/actions)
@@ -6,15 +6,15 @@
 [![License](https://img.shields.io/badge/License-Proprietary-FF1744)](./LICENSE)
 
 > **Lightweight, Zero-Ad, Hardware-Honest Android Game Space, Tactical HUD Overlay & Telemetry Suite**  
-> Developed by **RK GamerXtec** | **Xtech Technologies**
+> Developed by **RK GamerXtec** | [`PRIVACY_POLICY.md`](./PRIVACY_POLICY.md) | [`TERMS.md`](./TERMS.md)
 
 ---
 
 ## Overview
 
-**Lava // Game Turbo Ultra (`v2.1.0`)** is a native Android performance cockpit and gaming launcher built with Java 17, Kotlin, Jetpack Compose Material 3, Room, and optional Shizuku (`UID 2000`) elevation.
+**Game Turbo Ultra** is a native Android performance cockpit and gaming launcher built by **RK GamerXtec** with Java 17, Kotlin, Jetpack Compose Material 3, Room, and optional Shizuku (`UID 2000`) elevation.
 
-Designed for near-stock Android 10–16 devices (engineered and field-tested on **MediaTek Dimensity 7300 / MT6878**), it rejects fake "RAM booster" animations and spoofed metrics in favor of verifiable Android OS controls, real SurfaceFlinger frame-time sampling, hardware audio DSP verification, and crash-safe state recovery.
+Designed for Android 8.0+ (API 26–36) devices across **MediaTek, Snapdragon, Exynos, and Google Tensor** SoCs, it rejects fake "RAM booster" animations and spoofed metrics in favor of verifiable Android OS controls, dynamic `cpufreq/policy*` cluster discovery, real SurfaceFlinger frame-time sampling, hardware audio DSP verification, and crash-safe state recovery.
 
 ---
 
@@ -42,7 +42,7 @@ Designed for near-stock Android 10–16 devices (engineered and field-tested on 
   - **Tactical Blade (Default)**: Right-anchored frosted-glass drawer (`<= 44%` screen width / max `340dp`) with API 31+ `FLAG_BLUR_BEHIND`, 4-card telemetry strip, live `FrameTimeSparklineView`, hardware brightness/volume sliders, 2-column glowing toggle grid, and zero-drain `ACTION_SCREEN_OFF` standby pause.
   - **Dual-Wing Cockpit (Optional)**: Full landscape telemetry cockpit selectable in Settings.
 - **Always-On Draggable Mini-Stats Strip**: Compact MangoHud-style single-line translucent bar showing live SurfaceFlinger FPS, dual-cluster CPU clocks (`B:2.20 L:1.40G`), Battery Temp, and compact RAM (`used/totalG`), with screen-clamped drag persistence and Touch Lock pass-through (`FLAG_NOT_TOUCHABLE`).
-- **Dual-Cluster CPU Telemetry**: Direct Java `FileReader` sampling of `policy4` (Cortex-A78 Big) and `policy0` (Cortex-A55 Little) sysfs nodes with thermal clock-drop highlighting (`#FFB300` amber when A78 drops under sustained heat).
+- **Multi-SoC CPU Cluster Telemetry**: Dynamically discovers readable `/sys/devices/system/cpu/cpufreq/policy*` nodes sorted by `cpuinfo_max_freq` across 1-cluster, 2-cluster, and 3-cluster MediaTek, Snapdragon, Exynos, and Tensor SoCs via direct Java `FileReader` with thermal clock-drop highlighting (`#FFB300` amber under sustained heat).
 - **Pro Crosshair Studio**: Hardware-accelerated center aiming reticle (`Dot`, `Cross`, `Circle-Dot`, `Sniper T`) with per-game persistence (`CrosshairPrefs`) and live X/Y pixel offset calibration on long-press.
 - **Battery Diagnostics & Power Control**: Live normalized charging wattage (`W`), speed classification (`FAST` / `STANDARD` / `SLOW`), signed `mA` current, `mV` voltage, cycle count, thermal headroom, OS fuel gauge + 1.15x CV-taper fallback `"Full in ... (by h:mm a)"` ETA, and per-app drain ranking.
 - **Match History & 1080x640 PNG Card Exporter**: Offline Room database archive (`MatchHistoryActivity`) with 2x2 KPI breakdown (`Avg FPS`, `1% Low`, `Peak Battery Temp`, `Throttle Events`) and 1-tap `1080x640` PNG telemetry card rendering + sharing (`BenchmarkCardRenderer`) showing dynamic `Build.MODEL` / `Build.SOC_MODEL`.
@@ -62,7 +62,7 @@ Designed for near-stock Android 10–16 devices (engineered and field-tested on 
 
 > [!IMPORTANT]
 > **Honest Hardware Boundary (SELinux Enforcing, Unrooted Devices)**  
-> On stock Android 14–16 devices without root (`UID 0`), GPU load/clock and SoC thermal-zone sysfs paths are blocked by SELinux. Lava // Game Turbo Ultra **never fabricates** GPU% or SoC °C; it honestly displays Battery Temp, ADPF Thermal Headroom, CPU cluster clocks, RAM, and Display/Game FPS.
+> On stock Android 14–16 devices without root (`UID 0`), GPU load/clock and SoC thermal-zone sysfs paths are blocked by SELinux. Game Turbo Ultra **never fabricates** GPU% or SoC °C; it honestly displays Battery Temp, ADPF Thermal Headroom, CPU cluster clocks, RAM, and Display/Game FPS.
 
 ---
 

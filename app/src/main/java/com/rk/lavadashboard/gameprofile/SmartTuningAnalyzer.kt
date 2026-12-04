@@ -309,7 +309,7 @@ object SmartTuningAnalyzer {
             peakBatteryTempC = 0f,
             summaryHeadline = "No Match Telemetry Recorded Yet",
             boosterRecommendation = "Play at least 1 match (>= 1 min) with Cockpit HUD active to unlock adaptive tuning.",
-            inGameRecommendation = "In-Game: Baseline Dimensity 7300 preset is active below.",
+            inGameRecommendation = "In-Game: Baseline hardware profile is active below.",
             suggestedGovernorMode = baselineGovernorMode,
             suggestedRefreshRate = baselineDisplayHz,
             suggestedRenderScale = baselineRenderScale

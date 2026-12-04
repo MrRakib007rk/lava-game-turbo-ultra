@@ -269,7 +269,7 @@ public class GameTurboLaunchOverlay extends View {
         y += dp(20);
         subPaint.setColor(accent);
         CharSequence safeSub = TextUtils.ellipsize(
-                "LAVA GAME TURBO ULTRA • LIVE RUNTIME CHECK", subPaint, maxTextW, TextUtils.TruncateAt.END);
+                "GAME TURBO ULTRA • LIVE RUNTIME CHECK", subPaint, maxTextW, TextUtils.TruncateAt.END);
         canvas.drawText(safeSub, 0, safeSub.length(), leftX, y, subPaint);
 
         y += dp(26);

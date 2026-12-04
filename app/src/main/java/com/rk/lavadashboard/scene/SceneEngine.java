@@ -3,6 +3,8 @@ package com.rk.lavadashboard.scene;
 import android.content.Context;
 import android.util.Log;
 
+import com.rk.lavadashboard.telemetry.engine.CpuClusterTopology;
+import com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager;
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeMode;
 
@@ -335,7 +337,17 @@ public final class SceneEngine {
         }
         if (best > 0) return best;
 
-        int policy = cluster == 0 ? 0 : 4;
+        CpuClusterTopology topo = DevicePlatformHelper.discoverCpuClusterTopology(context);
+        if (cluster != 0 && topo.getPolicyCount() == 1) {
+            return 0;
+        }
+        long discoveredMax = (cluster == 0) ? topo.getLittleMaxFreqKhz() : topo.getBigMaxFreqKhz();
+        if (discoveredMax > 0L && discoveredMax <= Integer.MAX_VALUE) {
+            return (int) discoveredMax;
+        }
+        int policy = (cluster == 0)
+                ? Math.max(0, topo.getLittlePolicyIndex())
+                : (topo.getBigPolicyIndex() >= 0 ? topo.getBigPolicyIndex() : 4);
         raw = cat("/sys/devices/system/cpu/cpufreq/policy" + policy + "/cpuinfo_max_freq");
         m = Pattern.compile("\\b(\\d{5,8})\\b").matcher(raw);
         if (m.find()) {

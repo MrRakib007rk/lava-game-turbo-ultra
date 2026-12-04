@@ -41,9 +41,13 @@ _inspect_win/*.exe
 # Build artifacts
 build/
 
-# Keystore (sensitive - never commit)
+# Keystore & License Secrets (sensitive - never commit)
 *.keystore
 *.jks
+.dev.vars
+*.pem
+*-private.jwk
+private-key.jwk
 
 # Test captures, local helper scripts, and internal workspace files
 tools/

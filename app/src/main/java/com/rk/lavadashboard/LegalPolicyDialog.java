@@ -18,47 +18,37 @@ import android.widget.TextView;
 public class LegalPolicyDialog {
 
     public static final String TERMS_TEXT =
-            "GAME TURBO ULTRA — TERMS & CONDITIONS\n" +
-            "Developer: RK GamerXtec | Company: Xtech Technologies\n" +
-            "Last Updated: 2026\n\n" +
+            "GAME TURBO ULTRA -- TERMS OF SERVICE\n" +
+            "Developer: RK GamerXtec\n" +
+            "Copyright (c) 2026 RK GamerXtec. All Rights Reserved.\n\n" +
             "1. ACCEPTANCE OF TERMS\n" +
-            "By installing or using Game Turbo Ultra, developed by RK GamerXtec under Xtech Technologies, you agree to be bound by these Terms & Conditions. If you do not agree to all terms, do not install or use the application.\n\n" +
-            "2. SCOPE OF SERVICE & UTILITIES\n" +
-            "Game Turbo Ultra provides floating performance overlay telemetry (FPS, CPU load, thermal monitoring, ping latency), hardware governor controls, floating scratchpad notes, tactical crosshair visuals, and in-game web browser assistance.\n\n" +
-            "3. SYSTEM PERMISSIONS & INTENDED USE\n" +
-            "• Floating Overlay Permission (SYSTEM_ALERT_WINDOW): Required to display the floating HUD over other applications.\n" +
-            "• Foreground Service Notification: Required by Android OS to maintain persistent performance telemetry services in the background.\n" +
-            "• Battery Optimization Exemption: Allows continuous telemetry without system killing during intensive gaming.\n" +
-            "• Installed App Query: Used exclusively to identify installed games on your device so the overlay can auto-launch when games open.\n\n" +
-            "4. FAIR PLAY & NON-INTRUSIVE OVERLAYS\n" +
-            "Game Turbo Ultra functions strictly as an external visual overlay and hardware optimizer. It DOES NOT inject code, modify memory, bypass anti-cheat systems, or hack third-party games. Users are responsible for complying with the terms of service of third-party game publishers.\n\n" +
-            "5. HARDWARE PERFORMANCE & THERMALS\n" +
-            "Performance Governor modes (e.g., Turbo) adjust standard Android system performance profiles within safe limits. Xtech Technologies is not responsible for device battery drain or heat resulting from maximum performance usage.\n\n" +
-            "6. INTELLECTUAL PROPERTY\n" +
-            "All rights, title, branding, code, and graphics associated with Game Turbo Ultra are the exclusive property of Xtech Technologies and RK GamerXtec.\n\n" +
-            "7. DISCLAIMER OF WARRANTIES\n" +
-            "The application is provided 'AS IS' and 'AS AVAILABLE' without warranties of any kind. We do not guarantee uninterrupted or error-free operation on all Android hardware configurations.";
+            "By installing or using Game Turbo Ultra, developed by RK GamerXtec, you agree to these Terms of Service. If you do not accept these terms, uninstall and discontinue use of the application.\n\n" +
+            "2. FREE FEATURES, 30-DAY TRIAL & LIFETIME PRO\n" +
+            "- Basic Game Space library browsing and game launching always stay free.\n" +
+            "- Eligible users receive a 30-day trial for Pro features (Floating HUD / Tactical Blade / Dual-Wing Cockpit / Mini-Stats Strip, Pro Crosshair Studio, 1080x640 PNG Benchmark Export, Live RGB theme, and ADPF Adaptive Tuning Advisor).\n" +
+            "- In the githubFull edition, continuing Pro access after day 30 requires an optional Rs. 100 one-time Razorpay payment to issue an LGTU1 offline ECDSA license key. The playStore edition hides external payments completely until Play Billing is supported.\n\n" +
+            "3. INDEPENDENT UTILITY DISCLAIMER\n" +
+            "Game Turbo Ultra is an independent performance utility by RK GamerXtec. It is not affiliated with Google LLC, Lava International, MediaTek, Qualcomm, Samsung, Arm, Shizuku, Razorpay, or any game publisher. Telemetry availability varies across MediaTek, Snapdragon, Exynos, and Google Tensor SoCs based on OS permissions and SELinux policy.\n\n" +
+            "4. FAIR PLAY & HARDWARE SAFETY\n" +
+            "Game Turbo Ultra never modifies game binaries, injects libraries, or alters game memory. Users remain responsible for following third-party game terms of service and monitoring device heat during sustained TURBO sessions.\n\n" +
+            "5. SUPPORT & DISCLAIMER OF WARRANTIES\n" +
+            "Provided AS IS without warranties of any kind. Contact & support: https://github.com/MrRakib007rk/lava-game-turbo-ultra/issues";
 
     public static final String PRIVACY_TEXT =
-            "GAME TURBO ULTRA — PRIVACY POLICY\n" +
-            "Developer: RK GamerXtec | Company: Xtech Technologies\n" +
-            "Last Updated: 2026\n\n" +
-            "1. ZERO PERSONAL DATA COLLECTION\n" +
-            "Xtech Technologies and RK GamerXtec respect your privacy. Game Turbo Ultra DOES NOT collect, store, transmit, share, or sell any personal identifying information, contacts, user accounts, files, photos, or location data.\n\n" +
-            "2. ON-DEVICE LOCAL TELEMETRY\n" +
-            "All performance hardware telemetry processed by Game Turbo Ultra—including CPU load percentages, frame rate (FPS), battery temperature, battery drain rate, network ping ms, and RAM utilization—is calculated strictly on-device in real-time. This telemetry is never uploaded to any remote server or cloud service.\n\n" +
-            "3. INSTALLED APP QUERY DISCLOSURE\n" +
-            "The app reads the list of installed applications on your device solely to populate the 'My Games & Auto-Launch' list inside the app. This information remains 100% local on your device and is never shared.\n\n" +
-            "4. LOCAL DATA STORAGE (PREFERENCES)\n" +
-            "Your custom settings (such as crosshair styles, selected auto-launch games, and saved benchmark session history) are stored locally in Android SharedPreferences on your internal device storage. You can clear this data at any time via App Info settings.\n\n" +
-            "5. PING LATENCY & NETWORK STATE\n" +
-            "The live ping feature sends non-blocking ICMP/TCP diagnostic signals to public DNS servers (8.8.8.8) solely to measure network latency ms and jitter while gaming. No user payload or network traffic is logged or intercepted.\n\n" +
-            "6. PERMISSIONS TRANSPARENCY\n" +
-            "• SYSTEM_ALERT_WINDOW: Used solely to draw floating HUD widgets.\n" +
-            "• POST_NOTIFICATIONS: Used solely to display the foreground service indicator and quick action controls in your notification bar.\n" +
-            "• BIND_NOTIFICATION_LISTENER_SERVICE: Used solely to silence/block incoming notifications from apps you select during gaming matches so you are never interrupted. Blocked notification logs remain 100% on-device and are never uploaded.\n\n" +
-            "7. CONTACT & INQUIRIES\n" +
-            "For questions or feedback regarding privacy or security, contact Xtech Technologies / RK GamerXtec.";
+            "GAME TURBO ULTRA -- PRIVACY POLICY\n" +
+            "Developer: RK GamerXtec\n" +
+            "Effective Date: December 5, 2026\n\n" +
+            "1. ZERO ADS & ZERO TRACKING\n" +
+            "Game Turbo Ultra contains zero third-party ad SDKs, zero behavioral analytics, and zero data broker sharing or sale of personal data.\n\n" +
+            "2. STRICTLY ON-DEVICE TELEMETRY & ROOM STORAGE\n" +
+            "FPS samples, 1% low stability curves, battery current/temp, cpufreq clocks, installed game lists, preferences, notes, and match benchmark logs stay strictly on-device in local SharedPreferences and Room storage (TelemetryDatabase).\n\n" +
+            "3. EDITION NETWORK DISCLOSURES\n" +
+            "- playStore Edition: Performs zero external OTA update or external Cloudflare/Razorpay license network calls.\n" +
+            "- githubFull Edition: Checks static GitHub update.json metadata for signed updates; sends only a one-way SHA-256 hash of ANDROID_ID + package name to Cloudflare Workers to prevent trial resets across reinstalls; and processes Razorpay Payment ID + email only when you purchase or claim your Rs. 100 lifetime LGTU1 license key.\n\n" +
+            "4. PERMISSIONS SUMMARY\n" +
+            "SYSTEM_ALERT_WINDOW (floating HUD), FOREGROUND_SERVICE_SPECIAL_USE (active telemetry), PACKAGE_USAGE_STATS (game detection & battery drain), POST_NOTIFICATIONS (HUD controls), ACCESS_NOTIFICATION_POLICY / NotificationListener (DND Shield), WRITE_SETTINGS (anti-dim), and MODIFY_AUDIO_SETTINGS (5-band EQ).\n\n" +
+            "5. DATA DELETION & CONTACT\n" +
+            "Clear local data anytime via Android App Info -> Clear Storage, or request githubFull KV record deletion via https://github.com/MrRakib007rk/lava-game-turbo-ultra/issues";
 
     public static void show(Context context, boolean showPrivacyFirst) {
         Dialog dialog = new Dialog(context);
@@ -97,7 +87,7 @@ public class LegalPolicyDialog {
         root.addView(title);
 
         TextView subTitle = new TextView(context);
-        subTitle.setText("Developer: RK GamerXtec • Company: Xtech Technologies");
+        subTitle.setText("Developer: RK GamerXtec • Game Turbo Ultra");
         subTitle.setTextColor(0xFF00E5FF);
         subTitle.setTextSize(11.5f);
         subTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);

@@ -148,6 +148,7 @@ public class MainActivity extends Activity {
         NetworkGovernor.init(this);
         initAutoGamesDefaults();
         NotificationBlockerHelper.initDefaultsIfNeeded(this);
+        com.rk.lavadashboard.billing.EntitlementManager.syncTrialWithServer(this);
 
         if (!AppConfigStore.getBoolean(this, AppConfigStore.KEY_SETUP_COMPLETED, false)) {
             startActivity(new Intent(this, com.rk.lavadashboard.ui.SetupWizardActivity.class));
@@ -304,14 +305,14 @@ public class MainActivity extends Activity {
         thermalCard.addView(createSectionHeader("HARDWARE THERMALS & COOLING", Cyber3DIconView.TYPE_REACTOR_TURBO, 0xFF00E5FF, 0xFF00E676));
 
         TextView thermalSub = new TextView(this);
-        thermalSub.setText("Live temperature sensors for Dimensity 7300 CPU, Mali GPU, Battery & System Casing.");
+        thermalSub.setText("Live temperature sensors for CPU, GPU, Battery & System Casing.");
         thermalSub.setTextColor(carbonBodyColor(0xFF90A4AE));
         thermalSub.setTextSize(12);
         thermalSub.setPadding(0, 0, 0, dp(8));
         thermalCard.addView(thermalSub);
 
         badgeThermalCpu = createStatusRow(thermalCard, "CPU Cluster Thermal");
-        badgeThermalGpu = createStatusRow(thermalCard, "Mali GPU Thermal");
+        badgeThermalGpu = createStatusRow(thermalCard, "GPU Thermal");
         badgeThermalBatt = createStatusRow(thermalCard, "Battery Temperature");
         badgeThermalRisk = createStatusRow(thermalCard, "Thermal Throttling State");
 
@@ -411,8 +412,10 @@ public class MainActivity extends Activity {
         suiteCard.addView(btnViewBenchmark, buttonLayoutParams());
 
         Button btnShareMatchCard = createStyledButton("SHARE LAST MATCH CARD (1080x640 PNG)", 0xFF172338, 0xFF00E676);
-        btnShareMatchCard.setOnClickListener(v ->
-                com.rk.lavadashboard.benchmark.BenchmarkCardRenderer.shareLastMatchCard(this));
+        btnShareMatchCard.setOnClickListener(v -> {
+            if (!requireProOrTrial("30-day Pro trial expired -- unlock Pro to export PNG cards")) return;
+            com.rk.lavadashboard.benchmark.BenchmarkCardRenderer.shareLastMatchCard(this);
+        });
         suiteCard.addView(btnShareMatchCard, buttonLayoutParams());
 
         Button btnExportHistory = createStyledButton("EXPORT MATCH HISTORY (CSV & LOG FILE)", 0xFF172338, 0xFF80D8FF);
@@ -432,6 +435,7 @@ public class MainActivity extends Activity {
 
         btnToggleCrosshair = createStyledButton("TOGGLE CUSTOM CROSSHAIR", 0xFF172338, 0xFF00E676);
         btnToggleCrosshair.setOnClickListener(v -> {
+            if (!requireProOrTrial("30-day Pro trial expired -- unlock Pro for Crosshair Studio")) return;
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Overlay permission required!", Toast.LENGTH_SHORT).show();
                 return;
@@ -447,7 +451,10 @@ public class MainActivity extends Activity {
         toolsCard.addView(btnToggleCrosshair, buttonLayoutParams());
 
         btnCustomizeCrosshair = createStyledButton("Customize Crosshair (Shape & Color)", 0xFF172338, 0xFF80CBC4);
-        btnCustomizeCrosshair.setOnClickListener(v -> showCrosshairCustomizerDialog());
+        btnCustomizeCrosshair.setOnClickListener(v -> {
+            if (!requireProOrTrial("30-day Pro trial expired -- unlock Pro for Crosshair Studio")) return;
+            showCrosshairCustomizerDialog();
+        });
         toolsCard.addView(btnCustomizeCrosshair, buttonLayoutParams());
 
         btnToggleNotes = createStyledButton("TOGGLE FLOATING SCRATCHPAD / NOTES", 0xFF172338, 0xFF00E5FF);
@@ -678,6 +685,7 @@ public class MainActivity extends Activity {
             if (OverlayService.isRunning) {
                 stopService(new Intent(this, OverlayService.class));
             } else {
+                if (!requireProOrTrial("30-day Pro trial expired -- unlock Pro to use HUD")) return;
                 requestNotificationPermissionSilently();
                 Intent service = new Intent(this, OverlayService.class);
                 service.setAction(OverlayService.ACTION_START);
@@ -728,7 +736,7 @@ public class MainActivity extends Activity {
         footerCard.addView(footerTitle);
 
         TextView footerDev = new TextView(this);
-        footerDev.setText("Developed by RK GamerXtec • Xtech Technologies");
+        footerDev.setText("Developed by RK GamerXtec");
         footerDev.setTextColor(ThemeManager.getAccentColor(this));
         footerDev.setTextSize(11.5f);
         footerDev.setGravity(Gravity.CENTER);
@@ -880,12 +888,41 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        // 4. RedMagic Top Header Bar
+        // 4. RedMagic Top Header Stack (Header + Optional Days 26-30 Trial Banner)
         View topHeader = createRedMagicHeader();
+        LinearLayout topStack = new LinearLayout(this);
+        topStack.setOrientation(LinearLayout.VERTICAL);
+        topStack.addView(topHeader);
+
+        com.rk.lavadashboard.billing.EntitlementState entState =
+                com.rk.lavadashboard.billing.EntitlementManager.getEntitlementState(this);
+        if (entState instanceof com.rk.lavadashboard.billing.EntitlementState.TrialActive) {
+            int remDays = ((com.rk.lavadashboard.billing.EntitlementState.TrialActive) entState).getDaysRemaining();
+            if (remDays <= 5) {
+                TextView trialBanner = new TextView(this);
+                String dayWord = (remDays == 1) ? "day" : "days";
+                String bannerMsg = BuildConfig.ENABLE_EXTERNAL_PAYMENT
+                        ? ("Trial ends in " + remDays + " " + dayWord + " - Unlock Forever (Rs. 100)")
+                        : ("Free Trial ends in " + remDays + " " + dayWord + " - Pro Status");
+                trialBanner.setText(bannerMsg);
+                trialBanner.setTextSize(10.5f);
+                trialBanner.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+                int accent = ThemeManager.getAccentColor(this);
+                trialBanner.setTextColor(accent);
+                trialBanner.setBackgroundColor(Color.argb(32, Color.red(accent), Color.green(accent), Color.blue(accent)));
+                trialBanner.setGravity(Gravity.CENTER);
+                trialBanner.setPadding(dp(10), dp(4), dp(10), dp(4));
+                trialBanner.setOnClickListener(v ->
+                        com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(this));
+                topStack.addView(trialBanner, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+        }
+
         FrameLayout.LayoutParams headerLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP
         );
-        mainContainer.addView(topHeader, headerLp);
+        mainContainer.addView(topStack, headerLp);
 
         // 5. RedMagic Floating Bottom Capsule Bar
         redMagicBottomBar = new RedMagicBottomBar(this);
@@ -901,7 +938,7 @@ public class MainActivity extends Activity {
             int barHeight = bottom - top;
             if (barHeight > 0) {
                 int desiredBottomMargin = barHeight + dp(14);
-                int headerH = topHeader.getHeight() > 0 ? topHeader.getHeight() : dp(44);
+                int headerH = topStack.getHeight() > 0 ? topStack.getHeight() : dp(44);
                 if (contentLp.bottomMargin != desiredBottomMargin || contentLp.topMargin != headerH) {
                     contentLp.topMargin = headerH;
                     contentLp.bottomMargin = desiredBottomMargin;
@@ -1152,9 +1189,9 @@ public class MainActivity extends Activity {
         header.setPadding(dp(14), dp(8), dp(14), dp(8));
         header.setBackgroundColor(surface);
 
-        // Left: LAVA // TURBO Brand Lockup
+        // Left: GAME TURBO // ULTRA Brand Lockup
         TextView logoTv = new TextView(this);
-        logoTv.setText("LAVA");
+        logoTv.setText("GAME TURBO");
         logoTv.setTextColor(textPrimary);
         logoTv.setTextSize(15.5f);
         logoTv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
@@ -1162,7 +1199,7 @@ public class MainActivity extends Activity {
         header.addView(logoTv);
 
         TextView tagTv = new TextView(this);
-        tagTv.setText(" // TURBO");
+        tagTv.setText(" // ULTRA");
         tagTv.setTextColor(accent);
         tagTv.setTextSize(10.5f);
         tagTv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
@@ -1608,6 +1645,15 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private boolean requireProOrTrial(String expiredMsg) {
+        if (com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(this)) {
+            return true;
+        }
+        Toast.makeText(this, expiredMsg, Toast.LENGTH_SHORT).show();
+        com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(this);
+        return false;
     }
 
     private void startServiceWithAction(String action) {

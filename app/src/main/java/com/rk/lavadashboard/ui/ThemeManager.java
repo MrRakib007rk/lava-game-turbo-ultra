@@ -73,6 +73,9 @@ public final class ThemeManager {
         if (context == null) return THEME_ESPORTS_RED;
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int saved = prefs.getInt(KEY_THEME_MODE, THEME_ESPORTS_RED);
+        if (saved == THEME_RGB && !com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(context)) {
+            return THEME_ESPORTS_RED;
+        }
         if (saved == THEME_CARBON_FIBRE) return saved;
         // Preserve the legacy theme mapping.
         if (saved < 0 || saved > THEME_RGB) {
@@ -428,6 +431,14 @@ public final class ThemeManager {
                 final int themeId = gridThemes[row][col];
                 View tile = buildThemeTile(context, themeId, themeId == activeTheme, textPrimary, textSecondary, () -> {
                     HapticEngine.getInstance(context).click();
+                    if (themeId == THEME_RGB && !com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(context)) {
+                        android.widget.Toast.makeText(context,
+                                "30-day Pro trial expired -- unlock Pro for Live RGB theme",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        dialog.dismiss();
+                        com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(context);
+                        return;
+                    }
                     setActiveTheme(context, themeId);
                     dialog.dismiss();
                     if (onThemeChanged != null) onThemeChanged.run();

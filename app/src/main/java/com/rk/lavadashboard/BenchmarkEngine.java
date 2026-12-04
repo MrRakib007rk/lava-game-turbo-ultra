@@ -165,7 +165,7 @@ public class BenchmarkEngine {
 
         String report = String.format(Locale.US,
                 "════════════════════════════════════\n"
-                + "  RK GAMERxtec • GAME SESSION REPORT \n"
+                + "  RK GamerXtec • Game Turbo Ultra Report \n"
                 + "════════════════════════════════════\n"
                 + "• Game Title   : %s\n"
                 + "• Session Time : %s (%d Samples)\n"
@@ -182,14 +182,16 @@ public class BenchmarkEngine {
                 + "────────────────────────────────────\n"
                 + "• Battery Temp : %.1f°C  Peak %.1f°C (%s)\n"
                 + "• Battery Drop : %d%%  %d%% (-%d%% / ~%d mAh)\n"
-                + "• GPU Hardware : ARM Mali-G615 MC2\n"
-                + "• CPU Platform : MT6878 Dimensity 7300 Turbo\n"
+                + "• Device Model : %s\n"
+                + "• SoC Platform : %s\n"
                 + "════════════════════════════════════",
                 recordedGame, durationStr, sampledFpsList.size(), timeStr,
                 avgFps, maxFps, minFps, onePctLow, zeroOnePctLow,
                 stabilityPct, stabilityGrade, jitterMs,
                 startTempC, peakTempC, deltaStr,
-                batStart, batEnd, batDrain, approxMah);
+                batStart, batEnd, batDrain, approxMah,
+                com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper.resolveDeviceLabel(),
+                com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper.resolveSocLabel());
 
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_LAST_REPORT, report).apply();

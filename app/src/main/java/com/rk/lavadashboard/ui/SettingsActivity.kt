@@ -1,7 +1,13 @@
 package com.rk.lavadashboard.ui
 
 import android.app.Activity
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -36,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +59,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rk.lavadashboard.BuildConfig
+import com.rk.lavadashboard.GameTurboTileService
 import com.rk.lavadashboard.LegalPolicyDialog
+import com.rk.lavadashboard.R
+import com.rk.lavadashboard.billing.EntitlementManager
+import com.rk.lavadashboard.billing.EntitlementState
 import com.rk.lavadashboard.haptics.HapticEngine
+import com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeMode
 import com.rk.lavadashboard.update.GitHubUpdateChecker
@@ -253,9 +268,14 @@ private fun SettingsScreen(
                             textSecondary = textSecondary,
                             fontFamily = fontFamily,
                             onSelectTheme = { newTheme ->
-                                ThemeManager.setActiveTheme(context, newTheme)
-                                themeVersion = newTheme
-                                onThemeOrLayoutChanged()
+                                if (newTheme == ThemeManager.THEME_RGB && !EntitlementManager.isProOrTrialActive(context)) {
+                                    Toast.makeText(context, "30-day Pro trial expired -- unlock Pro for Live RGB theme", Toast.LENGTH_SHORT).show()
+                                    EntitlementManager.openUnlockScreen(context)
+                                } else {
+                                    ThemeManager.setActiveTheme(context, newTheme)
+                                    themeVersion = newTheme
+                                    onThemeOrLayoutChanged()
+                                }
                             },
                             onSelectFont = { newFont ->
                                 ThemeManager.setFontMode(context, newFont)
@@ -296,6 +316,7 @@ private fun FeaturesPane(
     cardColor: Color, borderColor: Color, accentColor: Color,
     textPrimary: Color, textSecondary: Color, fontFamily: FontFamily
 ) {
+    val context = LocalContext.current
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { SectionLabel("CORE GAMING FEATURES (STANDARD API)", accentColor, fontFamily) }
         item { ToggleCard("In-Game Cockpit Overlay HUD", "Enable floating edge pill and dual-wing cockpit drawer while gaming", AppConfigStore.KEY_FLOATING_HUD, true, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
@@ -309,10 +330,89 @@ private fun FeaturesPane(
         item { ToggleCard("Auto-Restore System State on Game Exit", "Automatically restore DPI, refresh rate, DND, and brightness after gameplay", AppConfigStore.KEY_AUTO_RESTORE_EXIT, true, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item {
             Spacer(modifier = Modifier.height(4.dp))
+            SectionLabel("QUICK SETTINGS INTEGRATION", accentColor, fontFamily)
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cardColor)
+                    .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "One-Tap Quick Settings HUD Tile",
+                    color = textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = fontFamily
+                )
+                Text(
+                    "Pin the Game Turbo tile to your notification shade to toggle the HUD overlay from anywhere.",
+                    color = textSecondary,
+                    fontSize = 11.sp,
+                    fontFamily = fontFamily
+                )
+                Button(
+                    onClick = {
+                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                        requestPinQuickSettingsTile(context)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        "ADD QUICK SETTINGS TILE",
+                        color = Color(ThemeManager.getOnAccentTextColor(context)),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily
+                    )
+                }
+            }
+        }
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
             SectionLabel("ELEVATED FEATURES (SHIZUKU / ADB UID 2000)", accentColor, fontFamily)
         }
         item { ToggleCard("Android GameManager Render Scale", "Apply ban-safe SurfaceFlinger resolution scaling (90% / 85% / 75%)", AppConfigStore.KEY_RENDER_SCALE, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Per-Game Refresh Rate & FPS Cap", "Synchronize display Hz with target frame pacing via GameManager", AppConfigStore.KEY_FPS_CAP, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
+    }
+}
+
+private fun requestPinQuickSettingsTile(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val statusBarManager = context.getSystemService(StatusBarManager::class.java)
+        if (statusBarManager == null) {
+            Toast.makeText(context, "Open Quick Settings > Edit > drag Game Turbo to add", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            statusBarManager.requestAddTileService(
+                ComponentName(context, GameTurboTileService::class.java),
+                GameTurboTileService.TILE_LABEL,
+                Icon.createWithResource(context, R.drawable.ic_qs_game_turbo),
+                context.mainExecutor
+            ) { resultCode ->
+                val msg = when (resultCode) {
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                        "Game Turbo tile added to Quick Settings"
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                        "Game Turbo tile is already in Quick Settings"
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
+                        "Tile add cancelled"
+                    else ->
+                        "Open Quick Settings > Edit > drag Game Turbo to add"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Throwable) {
+            Toast.makeText(context, "Open Quick Settings > Edit > drag Game Turbo to add", Toast.LENGTH_LONG).show()
+        }
+    } else {
+        Toast.makeText(context, "Open Quick Settings > Edit > drag Game Turbo to add", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -564,17 +664,70 @@ private fun AboutPane(
 ) {
     val context = LocalContext.current
     var updateStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
+    var entitlement by remember { mutableStateOf(EntitlementManager.getEntitlementState(context)) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                entitlement = EntitlementManager.getEntitlementState(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item { SectionLabel("LICENSE & TRIAL", accentColor, fontFamily) }
+        item {
+            val (licenseHeadline, licenseDetail, statusColor) = when (val st = entitlement) {
+                is EntitlementState.ProLifetime -> Triple(
+                    "PRO LIFETIME",
+                    "Activated permanently (${st.licenseId}). All Pro features unlocked.",
+                    Color(0xFF00E676)
+                )
+                is EntitlementState.TrialActive -> Triple(
+                    "FREE TRIAL: ${st.daysRemaining} DAYS LEFT",
+                    "Full Pro access active during your 30-day evaluation period.",
+                    accentColor
+                )
+                EntitlementState.TrialExpired -> Triple(
+                    "TRIAL EXPIRED",
+                    "Basic Game Space remains free. Unlock Pro to restore HUD, Crosshair Studio, PNG Export, RGB, and ADPF Advisor.",
+                    Color(0xFFFF1744)
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, statusColor.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(licenseHeadline, color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                Text(licenseDetail, color = textSecondary, fontSize = 11.sp, fontFamily = fontFamily)
+                Button(
+                    onClick = {
+                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                        EntitlementManager.openUnlockScreen(context)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("UNLOCK / MANAGE LICENSE", color = Color(ThemeManager.getOnAccentTextColor(context)), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                }
+            }
+        }
+
         item { SectionLabel("APPLICATION & DEVELOPER INFO", accentColor, fontFamily) }
         item {
+            val deviceSummary = remember { DevicePlatformHelper.resolveDeviceAndSocLabel() }
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cardColor).border(1.dp, borderColor, RoundedCornerShape(12.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text("Game Turbo Ultra (v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE} • ${BuildConfig.DISTRIBUTION_CHANNEL})", color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
-                Text("Developer: RK GamerXtec  •  Organization: Xtech Technologies", color = accentColor, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = fontFamily)
-                Text("Engineered for MediaTek Dimensity 7300 (MT6878) • Zero-Gimmick, Ban-Safe Architecture.", color = textSecondary, fontSize = 11.sp, fontFamily = fontFamily)
+                Text("Developer: RK GamerXtec", color = accentColor, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = fontFamily)
+                Text("Hardware: $deviceSummary • Multi-SoC Telemetry Engine", color = textSecondary, fontSize = 11.sp, fontFamily = fontFamily)
             }
         }
 
@@ -603,29 +756,91 @@ private fun AboutPane(
 
         item { SectionLabel("LEGAL & POLICIES", accentColor, fontFamily) }
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LegalLinkRow(
+                    title = "PRIVACY POLICY",
+                    subtitle = "On-device telemetry, zero tracking, and license disclosures",
+                    cardColor = cardColor,
+                    borderColor = borderColor,
+                    accentColor = accentColor,
+                    textPrimary = textPrimary,
+                    textSecondary = textSecondary,
+                    fontFamily = fontFamily,
+                    onClick = {
+                        openLegalUrl(context, "https://github.com/MrRakib007rk/lava-game-turbo-ultra/blob/main/PRIVACY_POLICY.md")
+                    }
+                )
+                LegalLinkRow(
+                    title = "TERMS OF SERVICE",
+                    subtitle = "30-day trial, lifetime Pro license, and usage disclaimer",
+                    cardColor = cardColor,
+                    borderColor = borderColor,
+                    accentColor = accentColor,
+                    textPrimary = textPrimary,
+                    textSecondary = textSecondary,
+                    fontFamily = fontFamily,
+                    onClick = {
+                        openLegalUrl(context, "https://github.com/MrRakib007rk/lava-game-turbo-ultra/blob/main/TERMS.md")
+                    }
+                )
                 OutlinedButton(
                     onClick = {
                         if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
                         LegalPolicyDialog.show(context, false)
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("TERMS & CONDITIONS", color = textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
-                }
-                OutlinedButton(
-                    onClick = {
-                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
-                        LegalPolicyDialog.show(context, true)
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("PRIVACY POLICY", color = textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+                    Text("VIEW IN-APP LEGAL SUMMARY", color = textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LegalLinkRow(
+    title: String,
+    subtitle: String,
+    cardColor: Color,
+    borderColor: Color,
+    accentColor: Color,
+    textPrimary: Color,
+    textSecondary: Color,
+    fontFamily: FontFamily,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(cardColor)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .clickable {
+                if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+            Text(subtitle, color = textSecondary, fontSize = 10.5.sp, fontFamily = fontFamily)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("OPEN ->", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+    }
+}
+
+private fun openLegalUrl(context: Context, url: String) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Throwable) {
+        Toast.makeText(context, "No browser app available", Toast.LENGTH_SHORT).show()
     }
 }
 

@@ -1,0 +1,19 @@
+name = "lava-game-turbo-license"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[vars]
+TRIAL_DAYS = "30"
+MIN_AMOUNT_PAISE = "10000"
+FROM_EMAIL = "Lava Game Turbo <onboarding@resend.dev>"
+
+# Replace the IDs below after running:
+#   npx wrangler kv namespace create TRIAL_KV
+#   npx wrangler kv namespace create LICENSE_KV
+[[kv_namespaces]]
+binding = "TRIAL_KV"
+id = "REPLACE_WITH_TRIAL_KV_ID"
+
+[[kv_namespaces]]
+binding = "LICENSE_KV"
+id = "REPLACE_WITH_LICENSE_KV_ID"

@@ -287,8 +287,38 @@ private fun GameProfileScreen(
                 }
             }
 
+            val hasProAccess = remember {
+                com.rk.lavadashboard.billing.EntitlementManager.isProOrTrialActive(context)
+            }
             val report = tuningReport
-            if (report == null) {
+            if (!hasProAccess) {
+                Text(
+                    text = "PRO FEATURE LOCKED -- Unlock Pro Lifetime to view ADPF telemetry tuning recommendations and apply 1-tap adaptive presets.",
+                    color = textSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontFamily = fontFamily
+                )
+                Button(
+                    onClick = {
+                        if (AppConfigStore.isHapticsEnabled(context)) {
+                            HapticEngine.getInstance(context).click()
+                        }
+                        com.rk.lavadashboard.billing.EntitlementManager.openUnlockScreen(context)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "UNLOCK PRO FOR ADAPTIVE ADVISOR",
+                        color = Color(ThemeManager.getOnAccentTextColor(context)),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily
+                    )
+                }
+            } else if (report == null) {
                 Text(
                     text = "Analyzing recent match telemetry...",
                     color = textSecondary,
@@ -381,7 +411,7 @@ private fun GameProfileScreen(
                     )
                 }
                 Text(
-                    text = "Dimensity 7300 Tuned",
+                    text = "Hardware Profile Tuned",
                     color = textPrimary,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,

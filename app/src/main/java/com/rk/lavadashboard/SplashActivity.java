@@ -113,7 +113,7 @@ public class SplashActivity extends Activity {
 
         // Centered Subtitle
         brandSubtitle = new TextView(this);
-        brandSubtitle.setText("XTECH TECHNOLOGIES  •  ESPORTS ENGINE");
+        brandSubtitle.setText("RK GAMERXTEC  •  ESPORTS ENGINE");
         brandSubtitle.setTextSize(10.5f);
         brandSubtitle.setLetterSpacing(0.16f);
         brandSubtitle.setTypeface(ThemeManager.getTypeface(this, Typeface.NORMAL));
