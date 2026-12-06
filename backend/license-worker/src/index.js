@@ -6,6 +6,8 @@
 
 const TRIAL_PREFIX = "trial:";
 const PAYMENT_PREFIX = "payment:";
+const DIAG_PREFIX = "diag:model:";
+const MAX_DIAG_BYTES = 2048;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default {
@@ -27,6 +29,12 @@ export default {
       }
       if (request.method === "POST" && url.pathname === "/v1/license/claim") {
         return await handleLicenseClaim(request, env);
+      }
+      if (request.method === "POST" && url.pathname === "/v1/diagnostics/report") {
+        return await handleDiagnosticsReport(request, env);
+      }
+      if (request.method === "GET" && url.pathname === "/v1/diagnostics/summary") {
+        return await handleDiagnosticsSummary(request, env);
       }
       return jsonResponse({ error: "Not found" }, 404);
     } catch (err) {
@@ -177,6 +185,117 @@ async function handleLicenseClaim(request, env) {
   }, 200);
 }
 
+function sanitizeDiagString(val, maxLen = 64) {
+  if (typeof val !== "string") return "";
+  return val.replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, maxLen);
+}
+
+function slugDiagKeyPart(val, fallback) {
+  const cleaned = sanitizeDiagString(val, 48)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || fallback;
+}
+
+function clampInt(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(n)));
+}
+
+async function handleDiagnosticsReport(request, env) {
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).length > MAX_DIAG_BYTES) {
+    return jsonResponse({ error: "Diagnostics payload exceeds 2 KB limit" }, 413);
+  }
+
+  let body;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return jsonResponse({ error: "Diagnostics payload must be a JSON object" }, 400);
+  }
+
+  const manufacturer = sanitizeDiagString(body.manufacturer, 64) || "Unknown";
+  const model = sanitizeDiagString(body.model, 64) || "Unknown";
+  const socModel = sanitizeDiagString(body.socModel, 64) || "Unknown";
+  const appVersion = sanitizeDiagString(body.appVersion, 32) || "unknown";
+  const flavor = sanitizeDiagString(body.flavor, 32) || "unknown";
+  const androidSdk = clampInt(body.androidSdk, 1, 99, 0);
+  const versionCode = clampInt(body.versionCode, 0, 1_000_000, 0);
+  const cpuPolicyCount = clampInt(body.cpuPolicyCount, 0, 32, 0);
+
+  if (androidSdk <= 0) {
+    return jsonResponse({ error: "Invalid androidSdk" }, 400);
+  }
+
+  const kvKey = `${DIAG_PREFIX}${slugDiagKeyPart(manufacturer, "unknown")}_${slugDiagKeyPart(model, "device")}_api${androidSdk}`;
+  const existing = await env.TRIAL_KV.get(kvKey, { type: "json" });
+
+  const updated = {
+    manufacturer,
+    model,
+    socModel,
+    androidSdk,
+    cpuPolicyCount: Math.max(clampInt(existing?.cpuPolicyCount, 0, 32, 0), cpuPolicyCount),
+    reports: (Number(existing?.reports) || 0) + 1,
+    shizukuActiveCount: (Number(existing?.shizukuActiveCount) || 0) + (body.shizukuActive === true ? 1 : 0),
+    fpsOkCount: (Number(existing?.fpsOkCount) || 0) + (body.fpsMonitorOk === true ? 1 : 0),
+    bigClusterOkCount: (Number(existing?.bigClusterOkCount) || 0) + (body.cpuBigClusterReadable === true ? 1 : 0),
+    adpfCount: (Number(existing?.adpfCount) || 0) + (body.adpfSupported === true ? 1 : 0),
+    blurSupportedCount: (Number(existing?.blurSupportedCount) || 0) + (body.blurSupported === true ? 1 : 0),
+    batteryWattsOkCount: (Number(existing?.batteryWattsOkCount) || 0) + (body.batteryWattsReadable === true ? 1 : 0),
+    lastAppVersion: appVersion,
+    lastVersionCode: versionCode,
+    lastFlavor: flavor,
+    updatedAtUtc: new Date().toISOString(),
+  };
+
+  await env.TRIAL_KV.put(kvKey, JSON.stringify(updated));
+  return jsonResponse({ ok: true, key: kvKey }, 200);
+}
+
+async function handleDiagnosticsSummary(request, env) {
+  const expectedToken = typeof env.DIAG_ADMIN_TOKEN === "string" ? env.DIAG_ADMIN_TOKEN.trim() : "";
+  if (!expectedToken) {
+    return jsonResponse({ error: "Forbidden" }, 403);
+  }
+
+  const authHeader = (request.headers.get("Authorization") || "").trim();
+  if (!authHeader.toLowerCase().startsWith("bearer ")) {
+    return jsonResponse({ error: "Forbidden" }, 403);
+  }
+  const providedToken = authHeader.slice(7).trim();
+  if (!providedToken || !timingSafeEqual(providedToken, expectedToken)) {
+    return jsonResponse({ error: "Forbidden" }, 403);
+  }
+
+  const keyNames = [];
+  let cursor;
+  do {
+    const page = await env.TRIAL_KV.list({ prefix: DIAG_PREFIX, cursor });
+    for (const k of page.keys || []) {
+      keyNames.push(k.name);
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+
+  const models = [];
+  for (const name of keyNames) {
+    const item = await env.TRIAL_KV.get(name, { type: "json" });
+    if (item && typeof item === "object") {
+      models.push({ key: name, ...item });
+    }
+  }
+  models.sort((a, b) => (Number(b.reports) || 0) - (Number(a.reports) || 0));
+
+  return jsonResponse({ count: models.length, models }, 200);
+}
+
 async function signLicenseKey(privateJwkJson, payloadObj) {
   const jwk = JSON.parse(privateJwkJson);
   const privateKey = await crypto.subtle.importKey(
@@ -263,7 +382,7 @@ function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Razorpay-Signature",
+    "Access-Control-Allow-Headers": "Content-Type, X-Razorpay-Signature, Authorization",
   };
 }
 

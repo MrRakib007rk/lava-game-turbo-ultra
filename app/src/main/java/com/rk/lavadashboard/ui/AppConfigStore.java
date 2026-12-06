@@ -59,6 +59,12 @@ public final class AppConfigStore {
     // Debug-only Entitlement Switcher (0 = Real, 1 = Force Pro, 2 = Day 28, 3 = Expired)
     public static final String KEY_DEV_ENTITLEMENT_OVERRIDE = "dev_entitlement_override";
 
+    // Opt-In Anonymous Hardware & Compatibility Diagnostics (Strictly Opt-In, Default OFF)
+    public static final String KEY_DIAGNOSTICS_CONSENT_ASKED = "diag_consent_asked";
+    public static final String KEY_DIAGNOSTICS_OPT_IN = "diag_opt_in";
+    public static final String KEY_DIAGNOSTICS_LAST_SENT_MS = "diag_last_sent_ms";
+    public static final String KEY_DIAGNOSTICS_LAST_VERSION = "diag_last_version";
+
     private AppConfigStore() {}
 
     private static SharedPreferences prefs(Context context) {

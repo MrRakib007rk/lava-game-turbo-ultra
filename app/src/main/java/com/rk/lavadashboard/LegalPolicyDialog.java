@@ -66,9 +66,10 @@ public class LegalPolicyDialog {
             "Game Turbo Ultra contains zero third-party ad SDKs, zero behavioral analytics, and zero data broker sharing or sale of personal data.\n\n" +
             "2. STRICTLY ON-DEVICE TELEMETRY & ROOM STORAGE\n" +
             "FPS samples, 1% low stability curves, battery current/temp, cpufreq clocks, installed game lists, preferences, notes, and match benchmark logs stay strictly on-device in local SharedPreferences and Room storage (TelemetryDatabase).\n\n" +
-            "3. EDITION NETWORK DISCLOSURES\n" +
-            "- playStore Edition: Performs zero external OTA update or external Cloudflare/Razorpay license network calls.\n" +
-            "- githubFull Edition: Checks static GitHub update.json metadata for signed updates; sends only a one-way SHA-256 hash of ANDROID_ID + package name to Cloudflare Workers to prevent trial resets across reinstalls; and processes Razorpay Payment ID + email only when you purchase or claim your Rs. 100 lifetime LGTU1 license key.\n\n" +
+            "3. EDITION NETWORK & OPTIONAL DIAGNOSTICS DISCLOSURES\n" +
+            "- playStore Edition: Performs zero external OTA update or external Cloudflare/Razorpay payment calls.\n" +
+            "- githubFull Edition: Checks static GitHub update.json metadata for signed updates; sends only a one-way SHA-256 hash of ANDROID_ID + package name to Cloudflare Workers to prevent trial resets across reinstalls; and processes Razorpay Payment ID + email only when you purchase or claim your Rs. 100 lifetime LGTU1 license key.\n" +
+            "- Optional Hardware Compatibility Diagnostics (Both Editions, Default OFF): Only when you explicitly opt in via the consent prompt or Settings -> About & Legal -> SHARE ANONYMOUS DIAGNOSTICS, the App sends a 7-day throttled payload containing device manufacturer/model, chip/SoC, Android SDK, app version/flavor, and boolean sensor compatibility flags (zero PII, zero ANDROID_ID, zero IP storage, zero game lists).\n\n" +
             "4. PERMISSIONS SUMMARY\n" +
             "SYSTEM_ALERT_WINDOW (floating HUD), FOREGROUND_SERVICE_SPECIAL_USE (active telemetry), PACKAGE_USAGE_STATS (game detection & battery drain), POST_NOTIFICATIONS (HUD controls), ACCESS_NOTIFICATION_POLICY / NotificationListener (DND Shield), WRITE_SETTINGS (anti-dim), and MODIFY_AUDIO_SETTINGS (5-band EQ).\n\n" +
             "5. DATA DELETION & CONTACT\n" +

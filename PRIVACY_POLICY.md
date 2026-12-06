@@ -46,8 +46,8 @@ The following operational data is processed and stored exclusively in local app 
 Game Turbo Ultra is distributed in two build flavors:
 
 ### A. Google Play Edition (`playStore`)
-- Disables external GitHub OTA update checks and external Cloudflare/Razorpay endpoints at compile time (`ENABLE_GITHUB_UPDATER = false`, `ENABLE_EXTERNAL_PAYMENT = false`).
-- Performs zero outbound license-server or update-server network requests.
+- Disables external GitHub OTA update checks and external Cloudflare/Razorpay payment endpoints at compile time (`ENABLE_GITHUB_UPDATER = false`, `ENABLE_EXTERNAL_PAYMENT = false`).
+- Performs zero license-server or update-server network requests. The only optional network request available is the strictly opt-in anonymous hardware compatibility check described in Section 5 (default OFF).
 
 ### B. GitHub Full Edition (`githubFull`)
 When using the `githubFull` APK release, the App performs only the following user-protecting or user-initiated network calls:
@@ -58,15 +58,26 @@ When using the `githubFull` APK release, the App performs only the following use
 
 ---
 
-## 5. Data Retention, Deletion & Contact
+## 5. Optional Anonymous Hardware Compatibility Diagnostics (Opt-In Only)
+
+- **Strictly Opt-In (Default OFF):** Game Turbo Ultra sends **zero** diagnostic telemetry unless you explicitly tap **"ALLOW ANONYMOUS DATA"** on the consent prompt or enable **"SHARE ANONYMOUS DIAGNOSTICS"** in Settings.
+- **What Is Sent (Throttled to at most once every 7 days or on app update):**
+  - App version, version code, distribution flavor, device manufacturer, device model, chip/SoC model, Android SDK version, `cpufreq` policy cluster count, and boolean capability flags (`cpuBigClusterReadable`, `shizukuActive`, `fpsMonitorOk`, `adpfSupported`, `blurSupported`, `batteryWattsReadable`).
+  - Stored on our Cloudflare Worker strictly as aggregated per-model compatibility counters (`diag:model:<manufacturer>_<model>_api<sdk>`).
+- **What Is Never Sent:** No `ANDROID_ID`, no hardware serials, no email addresses, no IP addresses saved in KV, no installed game/app lists, and no match history logs.
+- **Revoke Anytime:** Toggle **"SHARE ANONYMOUS DIAGNOSTICS"** off at any time in **Settings -> About & Legal**.
+
+---
+
+## 6. Data Retention, Deletion & Contact
 
 - **On-Device Data Removal:** You may delete all stored telemetry history, per-game profiles, settings, notes, and local license state at any time via **Android Settings > Apps > Game Turbo Ultra > Storage > Clear Data** or by uninstalling the App.
-- **License Record Deletion & Privacy Requests (`githubFull`):** Because Game Turbo Ultra does not require user accounts, the only server-side records that may exist for the `githubFull` edition are anonymous trial hashes in Cloudflare KV or checkout Payment ID / email records for completed Razorpay purchases. To request inspection or erasure of a `githubFull` checkout email or trial hash record, open a request on our official GitHub support tracker:
+- **License Record Deletion & Privacy Requests (`githubFull`):** Because Game Turbo Ultra does not require user accounts, the only user-linked server-side records that may exist for the `githubFull` edition are anonymous trial hashes in Cloudflare KV or checkout Payment ID / email records for completed Razorpay purchases. To request inspection or erasure of a `githubFull` checkout email or trial hash record, open a request on our official GitHub support tracker:
   - **Official Support & Data Deletion Channel:** [https://github.com/MrRakib007rk/lava-game-turbo-ultra/issues](https://github.com/MrRakib007rk/lava-game-turbo-ultra/issues)
   - Please include **only** your Razorpay Payment ID (for license lookup/removal) and do not post sensitive personal details publicly if avoidable; our team will verify ownership and purge the associated KV record promptly.
 
 ---
 
-## 6. Changes to This Privacy Policy
+## 7. Changes to This Privacy Policy
 
 We may update this Privacy Policy when new features or distribution channels are added. Updates will be published in this repository with a revised Effective Date.

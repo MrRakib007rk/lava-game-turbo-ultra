@@ -6,6 +6,8 @@ Zero-dependency Cloudflare Worker backing the 30-day anti-reinstall trial sync a
 - `POST /v1/trial/sync` — Stores and returns canonical `firstSeenUtcMs` per anonymous `deviceHash` in `TRIAL_KV`.
 - `POST /v1/webhook/razorpay` — Verifies `X-Razorpay-Signature` (HMAC-SHA256), validates captured payments `>= 10000` paise (Rs. 100), signs an `LGTU1` license key with `ECDSA_PRIVATE_JWK`, saves to `LICENSE_KV`, and optionally sends receipt email via Resend.
 - `POST /v1/license/claim` — Verifies `(paymentId, email)` against `LICENSE_KV` and returns `{ licenseKey }` for in-app claiming.
+- `POST /v1/diagnostics/report` — Accepts <= 2 KB strictly non-PII hardware/feature compatibility counters and aggregates them by `diag:model:<manufacturer>_<model>_api<androidSdk>` in `TRIAL_KV`.
+- `GET /v1/diagnostics/summary` — Admin-only (`Authorization: Bearer <DIAG_ADMIN_TOKEN>`) summary of aggregated device compatibility stats.
 
 ## Deployment Guide
 
@@ -29,6 +31,8 @@ Get-Content private-key.jwk -Raw | npx wrangler secret put ECDSA_PRIVATE_JWK
 npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
 # Optional email delivery via Resend:
 npx wrangler secret put RESEND_API_KEY
+# Admin token for GET /v1/diagnostics/summary:
+npx wrangler secret put DIAG_ADMIN_TOKEN
 ```
 
 ### 3. Deploy Worker & Connect Android App

@@ -28,6 +28,7 @@ android {
             buildConfigField "String", "LICENSE_API_URL", "\"\""
             buildConfigField "String", "RAZORPAY_PAYMENT_URL", "\"\""
             buildConfigField "String", "LICENSE_PUBLIC_KEY_SPKI_B64", "\"\""
+            buildConfigField "String", "DIAGNOSTICS_API_URL", "\"https://lava-game-turbo-license.rkgamerxtec.workers.dev/v1/diagnostics/report\""
         }
         githubFull {
             dimension "distribution"
@@ -39,6 +40,7 @@ android {
             buildConfigField "String", "LICENSE_API_URL", "\"https://lava-game-turbo-license.rkgamerxtec.workers.dev\""
             buildConfigField "String", "RAZORPAY_PAYMENT_URL", "\"\""
             buildConfigField "String", "LICENSE_PUBLIC_KEY_SPKI_B64", "\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuDEj6pWbv94q043o6cBV+0AhQZOVtoCyiV6S4PAMFVfM0DCrhZk+Q3wTy2B6LDn70QWMxsKusly80m5pcz8TJg==\""
+            buildConfigField "String", "DIAGNOSTICS_API_URL", "\"https://lava-game-turbo-license.rkgamerxtec.workers.dev/v1/diagnostics/report\""
         }
     }
 

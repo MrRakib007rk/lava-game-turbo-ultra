@@ -135,6 +135,7 @@ public class MainActivity extends Activity {
     private int lastAppliedTheme = -1;
     private int lastAppliedFont = -1;
     private int lastAppliedReactorCards = -1;
+    private android.app.Dialog diagnosticsConsentDialog = null;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -152,8 +153,11 @@ public class MainActivity extends Activity {
 
         if (!AppConfigStore.getBoolean(this, AppConfigStore.KEY_SETUP_COMPLETED, false)) {
             startActivity(new Intent(this, com.rk.lavadashboard.ui.SetupWizardActivity.class));
-        } else if (BuildConfig.ENABLE_GITHUB_UPDATER) {
-            com.rk.lavadashboard.update.GitHubUpdateChecker.checkSilentlyOnLaunch(this);
+        } else {
+            if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+                com.rk.lavadashboard.update.GitHubUpdateChecker.checkSilentlyOnLaunch(this);
+            }
+            com.rk.lavadashboard.telemetry.HardwareDiagnosticsReporter.sendIfOptedIn(this);
         }
 
         ScrollView scroll = new ScrollView(this);
@@ -1830,10 +1834,21 @@ public class MainActivity extends Activity {
         populateGamesList();
         updateDashboardState();
         statusHandler.post(refreshCollector);
+        if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_SETUP_COMPLETED, false)
+                && !AppConfigStore.getBoolean(this, AppConfigStore.KEY_DIAGNOSTICS_CONSENT_ASKED, false)
+                && (diagnosticsConsentDialog == null || !diagnosticsConsentDialog.isShowing())) {
+            diagnosticsConsentDialog = com.rk.lavadashboard.telemetry.HardwareDiagnosticsReporter.showConsentDialogIfNeeded(this);
+        }
     }
 
     @Override
     protected void onDestroy() {
+        if (diagnosticsConsentDialog != null) {
+            try {
+                diagnosticsConsentDialog.dismiss();
+            } catch (Throwable ignored) {}
+            diagnosticsConsentDialog = null;
+        }
         if (blockerReceiverRegistered) {
             try {
                 unregisterReceiver(blockerReceiver);

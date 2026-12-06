@@ -74,6 +74,7 @@ import com.rk.lavadashboard.R
 import com.rk.lavadashboard.billing.EntitlementManager
 import com.rk.lavadashboard.billing.EntitlementState
 import com.rk.lavadashboard.haptics.HapticEngine
+import com.rk.lavadashboard.telemetry.HardwareDiagnosticsReporter
 import com.rk.lavadashboard.telemetry.engine.DevicePlatformHelper
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeManager
 import com.rk.lavadashboard.telemetry.privilege.PrivilegeMode
@@ -680,6 +681,7 @@ private fun AboutPane(
     val fontFamily = theme.fontFamily
     var updateStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
     var entitlement by remember { mutableStateOf(EntitlementManager.getEntitlementState(context)) }
+    var diagOptIn by remember { mutableStateOf(AppConfigStore.getBoolean(context, AppConfigStore.KEY_DIAGNOSTICS_OPT_IN, false)) }
     var devOverride by remember {
         mutableIntStateOf(
             if (BuildConfig.DEBUG) AppConfigStore.getInt(context, AppConfigStore.KEY_DEV_ENTITLEMENT_OVERRIDE, EntitlementManager.DEV_OVERRIDE_REAL)
@@ -693,6 +695,7 @@ private fun AboutPane(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 entitlement = EntitlementManager.getEntitlementState(context)
+                diagOptIn = AppConfigStore.getBoolean(context, AppConfigStore.KEY_DIAGNOSTICS_OPT_IN, false)
                 if (BuildConfig.DEBUG) {
                     devOverride = AppConfigStore.getInt(
                         context,
@@ -837,6 +840,60 @@ private fun AboutPane(
                         Text("CHECK FOR UPDATES", color = Color(ThemeManager.getOnAccentTextColor(context)), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                     }
                 }
+            }
+        }
+
+        item { SectionLabel("PRIVACY & DIAGNOSTICS", accentColor, fontFamily) }
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(cardColor)
+                    .border(1.dp, if (diagOptIn) accentColor else borderColor, RoundedCornerShape(12.dp))
+                    .clickable {
+                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                        val next = !diagOptIn
+                        diagOptIn = next
+                        AppConfigStore.setBoolean(context, AppConfigStore.KEY_DIAGNOSTICS_CONSENT_ASKED, true)
+                        AppConfigStore.setBoolean(context, AppConfigStore.KEY_DIAGNOSTICS_OPT_IN, next)
+                        if (next) HardwareDiagnosticsReporter.sendIfOptedIn(context)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "SHARE ANONYMOUS DIAGNOSTICS",
+                        color = textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = fontFamily
+                    )
+                    Text(
+                        "Send anonymous chip/model and sensor compatibility flags (max 1x / 7 days, zero PII or IDs).",
+                        color = textSecondary,
+                        fontSize = 10.5.sp,
+                        fontFamily = fontFamily
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Switch(
+                    checked = diagOptIn,
+                    onCheckedChange = { checked ->
+                        if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
+                        diagOptIn = checked
+                        AppConfigStore.setBoolean(context, AppConfigStore.KEY_DIAGNOSTICS_CONSENT_ASKED, true)
+                        AppConfigStore.setBoolean(context, AppConfigStore.KEY_DIAGNOSTICS_OPT_IN, checked)
+                        if (checked) HardwareDiagnosticsReporter.sendIfOptedIn(context)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(ThemeManager.getOnAccentTextColor(context)),
+                        checkedTrackColor = accentColor,
+                        uncheckedThumbColor = textSecondary,
+                        uncheckedTrackColor = theme.surface
+                    )
+                )
             }
         }
 
