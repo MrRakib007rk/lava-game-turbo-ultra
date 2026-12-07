@@ -386,11 +386,13 @@ public class RedMagicCarouselView extends FrameLayout {
         playBg.setColor(accent);
         playBg.setCornerRadius(dp(9));
         btnPlay.setBackground(playBg);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnPlay);
         btnPlay.setOnClickListener(v -> {
             if (Math.round(scrollPosition) != cardIdx) {
                 smoothScrollToIndex(cardIdx);
                 return;
             }
+            com.rk.lavadashboard.ui.UiMotionHelper.hapticConfirm(v);
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).heavyClick();
             if (listener != null) listener.onGameLaunch(game);
         });
@@ -409,6 +411,7 @@ public class RedMagicCarouselView extends FrameLayout {
         cfgBg.setCornerRadius(dp(9));
         cfgBg.setStroke(dp(1), border);
         btnCfg.setBackground(cfgBg);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnCfg);
         btnCfg.setOnClickListener(v -> {
             if (Math.round(scrollPosition) != cardIdx) {
                 smoothScrollToIndex(cardIdx);
@@ -443,6 +446,7 @@ public class RedMagicCarouselView extends FrameLayout {
         if (nearest != lastHapticIndex) {
             lastHapticIndex = nearest;
             currentIndex = nearest;
+            com.rk.lavadashboard.ui.UiMotionHelper.hapticTick(this);
             if (AppConfigStore.isHapticsEnabled(getContext())) {
                 HapticEngine.getInstance(getContext()).tick();
             }

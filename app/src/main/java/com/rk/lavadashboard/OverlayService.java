@@ -83,6 +83,9 @@ public class OverlayService extends Service {
     public static final String ACTION_START = "com.rk.lavadashboard.START";
     public static final String ACTION_STOP = "com.rk.lavadashboard.STOP";
     public static final String ACTION_TOGGLE_LOCK = "com.rk.lavadashboard.TOGGLE_LOCK";
+    public static final String ACTION_TOGGLE_GHOST_TOUCH = "com.rk.lavadashboard.ACTION_TOGGLE_GHOST_TOUCH";
+    public static final String ACTION_TOGGLE_OVERLAY_VISIBILITY = "com.rk.lavadashboard.ACTION_TOGGLE_OVERLAY_VISIBILITY";
+    public static final String EXTRA_GHOST_TOUCH_ENABLED = "extra_ghost_touch_enabled";
     public static final String ACTION_TOGGLE_CROSSHAIR = "com.rk.lavadashboard.TOGGLE_CROSSHAIR";
     public static final String ACTION_TOGGLE_NOTES = "com.rk.lavadashboard.TOGGLE_NOTES";
     public static final String ACTION_TOGGLE_BROWSER = "com.rk.lavadashboard.TOGGLE_BROWSER";
@@ -112,6 +115,7 @@ public class OverlayService extends Service {
     private View edgeHandleStatusDot;
     private boolean isMinimizedToEdge = false;
     private boolean isDockedOnRightEdge = false;
+    private boolean isOverlayHidden = false;
     private int lastExpandedX = -1, lastExpandedY = -1;
     private WindowManager.LayoutParams overlayParams;
     private TextView headerText;
@@ -169,7 +173,7 @@ public class OverlayService extends Service {
                     bgHandler.removeCallbacks(refreshTask);
                     bgHandler.post(refreshTask);
                 }
-                if (isRunning && AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MINI_STATS_STRIP, false)) {
+                if (isRunning && !isOverlayHidden && AppConfigStore.getBoolean(OverlayService.this, AppConfigStore.KEY_MINI_STATS_STRIP, false)) {
                     showMiniStatsStrip();
                 }
             }
@@ -378,8 +382,9 @@ public class OverlayService extends Service {
         super.onCreate();
         activeInstance = this;
         isRunning = true;
+        isOverlayHidden = false;
         GameTurboTileService.requestTileSync(this);
-        isTouchLocked.set(false);
+        isTouchLocked.set(AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_GHOST_TOUCH, false));
         isCrosshairActive.set(false);
         isNotesActive.set(false);
         isBrowserActive.set(false);
@@ -440,8 +445,15 @@ public class OverlayService extends Service {
             stopForegroundCompat();
             stopSelf();
             return START_NOT_STICKY;
-        } else if (ACTION_TOGGLE_LOCK.equals(action)) {
-            toggleTouchLock();
+        } else if (ACTION_TOGGLE_GHOST_TOUCH.equals(action) || ACTION_TOGGLE_LOCK.equals(action)) {
+            boolean next = (intent != null && intent.hasExtra(EXTRA_GHOST_TOUCH_ENABLED))
+                    ? intent.getBooleanExtra(EXTRA_GHOST_TOUCH_ENABLED, !isTouchLocked.get())
+                    : !isTouchLocked.get();
+            applyGhostTouch(next);
+            Toast.makeText(this, next ? "Ghost Touch: ON (Mini-Stats click-through)" : "Ghost Touch: OFF", Toast.LENGTH_SHORT).show();
+            return START_STICKY;
+        } else if (ACTION_TOGGLE_OVERLAY_VISIBILITY.equals(action)) {
+            setOverlayHidden(!isOverlayHidden);
             return START_STICKY;
         } else if (ACTION_TOGGLE_CROSSHAIR.equals(action)) {
             toggleCrosshair();
@@ -486,7 +498,9 @@ public class OverlayService extends Service {
         if (overlay == null) {
             showOverlay();
         }
-        if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_STRIP, false)) {
+        if (isOverlayHidden) {
+            setOverlayHidden(false);
+        } else if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_STRIP, false)) {
             showMiniStatsStrip();
         }
         if (bgHandler != null) {
@@ -505,40 +519,48 @@ public class OverlayService extends Service {
         }
     }
 
-    private void toggleTouchLock() {
-        if (overlay == null || overlayParams == null) return;
-        boolean locked = !isTouchLocked.get();
-        isTouchLocked.set(locked);
-        if (locked) {
-            overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            }
-            overlay.setAlpha(0.78f);
-            if (footerControls != null) footerControls.setVisibility(View.GONE);
-            Toast.makeText(this, "Ghost Mode ON: Touch passes through to game. Unlock from notification bar.", Toast.LENGTH_LONG).show();
-        } else {
-            overlayParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            }
-            overlay.setAlpha(1.0f);
-            if (footerControls != null && expanded) footerControls.setVisibility(View.VISIBLE);
-            Toast.makeText(this, "Overlay Touch Unlocked", Toast.LENGTH_SHORT).show();
-        }
-        try {
-            windowManager.updateViewLayout(overlay, overlayParams);
-        } catch (Exception ignored) {}
+    private void applyGhostTouch(boolean enabled) {
+        isTouchLocked.set(enabled);
+        AppConfigStore.setBoolean(this, AppConfigStore.KEY_MINI_STATS_GHOST_TOUCH, enabled);
         if (miniStatsStripView != null) {
-            miniStatsStripView.setLocked(locked);
+            miniStatsStripView.setLocked(enabled);
         }
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.notify(7, buildNotification());
+        syncCockpitStates();
+        updateFooterControlsState();
+        refreshNotification();
+    }
+
+    private void setOverlayHidden(boolean hidden) {
+        isOverlayHidden = hidden;
+        if (hidden) {
+            dismissDualWingCockpit(); // must run BEFORE hiding overlay pill
+        }
+        int vis = hidden ? View.GONE : View.VISIBLE;
+        if (overlay != null) {
+            overlay.setVisibility(vis);
+        }
+        if (!hidden && AppConfigStore.getBoolean(this, AppConfigStore.KEY_MINI_STATS_STRIP, false) && miniStatsStripView == null) {
+            showMiniStatsStrip();
+        }
+        if (miniStatsStripView != null) {
+            miniStatsStripView.setVisibility(vis);
+        }
+        if (crosshairView != null) {
+            crosshairView.setVisibility(vis);
+        }
+        if (notesView != null) {
+            notesView.setVisibility(vis);
+        }
+        if (browserView != null) {
+            browserView.setVisibility(vis);
+        }
+        refreshNotification();
+    }
+
+    private void toggleTouchLock() {
+        boolean next = !isTouchLocked.get();
+        applyGhostTouch(next);
+        Toast.makeText(this, next ? "Ghost Touch: ON (Mini-Stats click-through)" : "Ghost Touch: OFF", Toast.LENGTH_SHORT).show();
     }
 
     public void toggleCrosshair() {
@@ -578,6 +600,9 @@ public class OverlayService extends Service {
         crosshairParams.gravity = Gravity.CENTER;
         try {
             windowManager.addView(crosshairView, crosshairParams);
+            if (isOverlayHidden) {
+                crosshairView.setVisibility(View.GONE);
+            }
             isCrosshairActive.set(true);
         } catch (Exception ignored) {}
     }
@@ -628,6 +653,9 @@ public class OverlayService extends Service {
         notesView = new FloatingNotesView(this, windowManager, notesParams, () -> toggleNotes());
         try {
             windowManager.addView(notesView, notesParams);
+            if (isOverlayHidden) {
+                notesView.setVisibility(View.GONE);
+            }
             isNotesActive.set(true);
         } catch (Exception ignored) {}
     }
@@ -672,6 +700,9 @@ public class OverlayService extends Service {
         browserView = new FloatingBrowserView(this, windowManager, browserParams, this::toggleBrowser);
         try {
             windowManager.addView(browserView, browserParams);
+            if (isOverlayHidden) {
+                browserView.setVisibility(View.GONE);
+            }
             isBrowserActive.set(true);
         } catch (Exception ignored) {}
     }
@@ -920,61 +951,55 @@ public class OverlayService extends Service {
         PendingIntent piOpen = PendingIntent.getActivity(this, 0, openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Intent lockIntent = new Intent(this, OverlayService.class);
-        lockIntent.setAction(ACTION_TOGGLE_LOCK);
-        PendingIntent piLock = PendingIntent.getService(this, 1, lockIntent,
+        Intent ghostIntent = new Intent(this, OverlayService.class);
+        ghostIntent.setAction(ACTION_TOGGLE_GHOST_TOUCH);
+        PendingIntent piGhost = PendingIntent.getService(this, 101, ghostIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Intent aimIntent = new Intent(this, OverlayService.class);
-        aimIntent.setAction(ACTION_TOGGLE_CROSSHAIR);
-        PendingIntent piAim = PendingIntent.getService(this, 2, aimIntent,
+        Intent visIntent = new Intent(this, OverlayService.class);
+        visIntent.setAction(ACTION_TOGGLE_OVERLAY_VISIBILITY);
+        PendingIntent piVis = PendingIntent.getService(this, 102, visIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Intent stopIntent = new Intent(this, OverlayService.class);
         stopIntent.setAction(ACTION_STOP);
-        PendingIntent piStop = PendingIntent.getService(this, 3, stopIntent,
+        PendingIntent piStop = PendingIntent.getService(this, 103, stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        boolean locked = isTouchLocked.get();
-        boolean aim = isCrosshairActive.get();
-        String lockLabel = locked ? "Unlock Touch" : "Ghost Lock";
-        String aimLabel = aim ? "Aim: OFF" : "Aim: ON";
-        String subText = locked
-                ? "Ghost Mode ON (Touch-through active)"
-                : "HUD active • Mode: " + PerformanceGovernor.getModeLabel() + " • Tap actions below";
+        boolean ghostTouchEnabled = isTouchLocked.get();
+        String ghostLabel = ghostTouchEnabled ? "Ghost Touch: ON" : "Ghost Touch: OFF";
+        String overlayLabel = isOverlayHidden ? "Overlay: OFF" : "Overlay: ON";
+        String subText = isOverlayHidden
+                ? "Overlay Hidden | Tap Overlay: OFF to restore"
+                : "Overlay Active | Ghost Touch: " + (ghostTouchEnabled ? "ON" : "OFF");
 
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+        return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.app_logo)
                 .setContentTitle("Game Turbo Ultra HUD")
                 .setContentText(subText)
                 .setContentIntent(piOpen)
                 .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_lock_lock, lockLabel, piLock).build());
-
-        if (dualWingCockpitView != null || tacticalBladeView != null) {
-            Intent dismissIntent = new Intent(this, OverlayService.class);
-            dismissIntent.setAction(ACTION_DISMISS_COCKPIT);
-            PendingIntent piDismiss = PendingIntent.getService(this, 4, dismissIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            builder.addAction(new Notification.Action.Builder(
-                    android.R.drawable.ic_menu_close_clear_cancel, "Close HUD", piDismiss).build());
-        } else {
-            builder.addAction(new Notification.Action.Builder(
-                    android.R.drawable.ic_menu_crop, aimLabel, piAim).build());
-        }
-
-        return builder
+                        android.R.drawable.ic_lock_lock, ghostLabel, piGhost).build())
                 .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_menu_close_clear_cancel, "Stop", piStop).build())
+                        android.R.drawable.ic_menu_view, overlayLabel, piVis).build())
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_menu_close_clear_cancel, "Stop HUD", piStop).build())
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .build();
     }
 
+    private void updateNotification() {
+        refreshNotification();
+    }
+
     private void refreshNotification() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) {
-            nm.notify(7, buildNotification());
-        }
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.notify(7, buildNotification());
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void showOverlay() {
@@ -1046,6 +1071,7 @@ public class OverlayService extends Service {
         metricsView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         metricsView.setLineSpacing(dp(2), 1.0f);
         metricsView.setText("Initializing telemetry…");
+        com.rk.lavadashboard.ui.UiMotionHelper.applyTabularNumbers(metricsView);
         android.widget.ScrollView details = new android.widget.ScrollView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int limit = Math.max(dp(64), getResources().getDisplayMetrics().heightPixels / 2);
@@ -1097,6 +1123,7 @@ public class OverlayService extends Service {
         row2.setGravity(Gravity.CENTER_VERTICAL);
 
         btnBench = createFooterBtn("[ BENCH ]", 0xFFFFD54F);
+        com.rk.lavadashboard.ui.UiMotionHelper.applyTabularNumbers(btnBench);
         btnDpi = createFooterBtn("[ DPI: 480 ]", 0xFF00E5FF);
         btnSnap = createFooterBtn("Capture", 0xFF80D8FF);
         btnBoost = createFooterBtn("[ BOOST ]", 0xFF69F0AE);
@@ -1127,7 +1154,7 @@ public class OverlayService extends Service {
             }
             if (expanded) {
                 metricsView.setVisibility(View.VISIBLE);
-                footerControls.setVisibility(isTouchLocked.get() ? View.GONE : View.VISIBLE);
+                footerControls.setVisibility(View.VISIBLE);
                 headerText.setText("GAME TURBO HUD  •  −");
             } else {
                 metricsView.setVisibility(View.GONE);
@@ -1192,7 +1219,7 @@ public class OverlayService extends Service {
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (overlayParams == null || isTouchLocked.get()) return false;
+                if (overlayParams == null) return false;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         downX = event.getRawX();
@@ -1263,6 +1290,7 @@ public class OverlayService extends Service {
         edgeHandleFpsText.setSingleLine(true);
         edgeHandleFpsText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         edgeHandleFpsText.setGravity(Gravity.CENTER);
+        com.rk.lavadashboard.ui.UiMotionHelper.applyTabularNumbers(edgeHandleFpsText);
         edgeHandleView.addView(edgeHandleFpsText);
 
         TextView edgeHandleFpsLabel = new TextView(this);
@@ -1285,7 +1313,7 @@ public class OverlayService extends Service {
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (overlayParams == null || isTouchLocked.get()) return false;
+                if (overlayParams == null) return false;
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         startX = event.getRawX();
@@ -2018,10 +2046,10 @@ public class OverlayService extends Service {
         dualWingCockpitView = null;
         tacticalBladeView = null;
         isMinimizedToEdge = true;
-        if (overlay != null) overlay.setVisibility(View.VISIBLE);
+        if (overlay != null) overlay.setVisibility(isOverlayHidden ? View.GONE : View.VISIBLE);
         if (panel != null) panel.setVisibility(View.GONE);
         if (edgeHandleView != null) edgeHandleView.setVisibility(View.VISIBLE);
-        refreshNotification();
+        updateNotification();
     }
 
     private void showMiniStatsStrip() {
@@ -2076,6 +2104,9 @@ public class OverlayService extends Service {
             miniStatsStripView.attachWindow(windowManager, miniStatsParams);
             miniStatsStripView.setLocked(isTouchLocked.get());
             windowManager.addView(miniStatsStripView, miniStatsParams);
+            if (isOverlayHidden) {
+                miniStatsStripView.setVisibility(View.GONE);
+            }
             if (displayedSnapshot != null) {
                 boolean cpuThermalDrop = cachedBigGhz > 0f && cachedBigGhz < 1.80f && displayedSnapshot.currentTempC >= 40.0f;
                 miniStatsStripView.updateStats(
@@ -2426,7 +2457,7 @@ public class OverlayService extends Service {
                         headerText.setText(snap.throttleWarningMsg);
                         headerText.setTextColor(snap.statusColor);
                     } else {
-                        headerText.setText(isTouchLocked.get() ? "GAME TURBO HUD [LOCKED]" : "GAME TURBO HUD  •  −");
+                        headerText.setText("GAME TURBO HUD  •  −");
                         headerText.setTextColor(carbonFibre ? ThemeManager.getAccentColor(this) : Color.WHITE);
                     }
                 }
@@ -2990,6 +3021,7 @@ public class OverlayService extends Service {
         if (wasRunning) {
             GameTurboTileService.requestTileSync(this);
         }
+        isOverlayHidden = false;
         isTouchLocked.set(false);
         if (AppConfigStore.getBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false)) {
             AppConfigStore.setBoolean(this, AppConfigStore.KEY_MUTE_CALLS, false);

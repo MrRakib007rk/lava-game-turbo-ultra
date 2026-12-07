@@ -338,6 +338,7 @@ public class DualWingCockpitView extends FrameLayout {
         bottomTelemetryPill.setGravity(Gravity.CENTER);
         bottomTelemetryPill.setMaxWidth((int) (screenW * 0.66f));
         bottomTelemetryPill.setMaxLines(4);
+        UiMotionHelper.applyTabularNumbers(bottomTelemetryPill);
 
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setColor(Color.argb(215,
@@ -714,6 +715,7 @@ public class DualWingCockpitView extends FrameLayout {
         tv.setEllipsize(TextUtils.TruncateAt.END);
         styleTile(tv, false);
         tv.setOnClickListener(v -> {
+            UiMotionHelper.hapticToggle(v);
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
             onClick.run();
         });
@@ -732,6 +734,7 @@ public class DualWingCockpitView extends FrameLayout {
         tv.setEllipsize(TextUtils.TruncateAt.END);
         styleTile(tv, false);
         tv.setOnClickListener(v -> {
+            UiMotionHelper.hapticToggle(v);
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
             onClick.run();
         });
@@ -769,6 +772,7 @@ public class DualWingCockpitView extends FrameLayout {
         bg.setCornerRadius(dp(12));
         tv.setBackground(bg);
         tv.setOnClickListener(v -> {
+            UiMotionHelper.hapticToggle(v);
             if (AppConfigStore.isHapticsEnabled(ctx)) HapticEngine.getInstance(ctx).click();
             onClick.run();
         });
@@ -891,6 +895,7 @@ public class DualWingCockpitView extends FrameLayout {
             valuePaint.setTextAlign(Paint.Align.CENTER);
             valuePaint.setTextSize(13.5f * d);
             valuePaint.setTypeface(ThemeManager.getTypeface(ctx, Typeface.BOLD));
+            valuePaint.setFontFeatureSettings("tnum");
 
             labelPaint.setTextAlign(Paint.Align.CENTER);
             labelPaint.setTextSize(9f * d);

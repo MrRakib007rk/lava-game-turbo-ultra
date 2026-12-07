@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,9 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -230,12 +237,35 @@ private fun MatchHistoryContent(
                             .padding(16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "No recorded matches yet. Play a game with Shizuku active to log real FPS sessions.",
-                            color = theme.textSecondary,
-                            fontSize = 12.5.sp,
-                            fontFamily = theme.fontFamily
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Canvas(modifier = Modifier.size(width = 64.dp, height = 42.dp)) {
+                                val barWidth = size.width * 0.16f
+                                val gap = (size.width - barWidth * 4f) / 3f
+                                val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                                val heights = floatArrayOf(0.42f, 0.70f, 0.56f, 0.94f)
+                                for (i in heights.indices) {
+                                    val barH = size.height * heights[i]
+                                    val x = i * (barWidth + gap)
+                                    val y = size.height - barH
+                                    drawRoundRect(
+                                        color = if (i == heights.lastIndex || i == 1) theme.accent else theme.border,
+                                        topLeft = Offset(x, y),
+                                        size = Size(barWidth, barH),
+                                        cornerRadius = corner
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Launch any game with HUD active to record your first match card",
+                                color = theme.textSecondary,
+                                fontSize = 12.sp,
+                                fontFamily = theme.fontFamily,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -394,7 +424,8 @@ private fun MatchSessionListCard(
                 color = fpsColor,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = theme.fontFamily
+                fontFamily = theme.fontFamily,
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
             Text(
                 text = "AVG FPS",
@@ -590,6 +621,7 @@ private fun HistoryKpiCard(
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = theme.fontFamily,
+            style = TextStyle(fontFeatureSettings = "tnum"),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -599,6 +631,7 @@ private fun HistoryKpiCard(
             color = theme.textSecondary,
             fontSize = 10.5.sp,
             fontFamily = theme.fontFamily,
+            style = TextStyle(fontFeatureSettings = "tnum"),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

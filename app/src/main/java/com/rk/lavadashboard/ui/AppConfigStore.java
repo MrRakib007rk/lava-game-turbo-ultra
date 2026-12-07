@@ -21,6 +21,7 @@ public final class AppConfigStore {
     public static final String KEY_AUTO_BRIGHTNESS_LOCK = "feat_auto_brightness_lock";
     public static final String KEY_AUTO_RESTORE_EXIT = "feat_auto_restore_exit";
     public static final String KEY_MINI_STATS_STRIP = "feat_mini_stats_strip";
+    public static final String KEY_MINI_STATS_GHOST_TOUCH = "feat_mini_stats_ghost_touch";
     public static final String KEY_MINI_STATS_X = "mini_stats_x";
     public static final String KEY_MINI_STATS_Y = "mini_stats_y";
 

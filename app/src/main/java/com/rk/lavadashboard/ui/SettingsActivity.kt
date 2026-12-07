@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rk.lavadashboard.BuildConfig
 import com.rk.lavadashboard.GameTurboTileService
 import com.rk.lavadashboard.LegalPolicyDialog
+import com.rk.lavadashboard.OverlayService
 import com.rk.lavadashboard.R
 import com.rk.lavadashboard.billing.EntitlementManager
 import com.rk.lavadashboard.billing.EntitlementState
@@ -327,6 +328,25 @@ private fun FeaturesPane(
         item { SectionLabel("CORE GAMING FEATURES (STANDARD API)", accentColor, fontFamily) }
         item { ToggleCard("In-Game Cockpit Overlay HUD", "Enable floating edge pill and dual-wing cockpit drawer while gaming", AppConfigStore.KEY_FLOATING_HUD, true, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Always-On Mini-Stats Strip", "Draggable 1-line FPS, CPU GHz, Temp and RAM bar during gameplay", AppConfigStore.KEY_MINI_STATS_STRIP, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
+        item {
+            ToggleCard(
+                "Mini-Stats Ghost Touch",
+                "Pass touches through Mini-Stats Strip to the game while keeping Edge Pill tappable",
+                AppConfigStore.KEY_MINI_STATS_GHOST_TOUCH,
+                false,
+                cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily
+            ) { enabled ->
+                if (OverlayService.isRunning) {
+                    try {
+                        val intent = Intent(context, OverlayService::class.java).apply {
+                            action = OverlayService.ACTION_TOGGLE_GHOST_TOUCH
+                            putExtra(OverlayService.EXTRA_GHOST_TOUCH_ENABLED, enabled)
+                        }
+                        context.startService(intent)
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
         item { ToggleCard("Gaming DND Shield", "Block heads-up banners and notification interruptions during matches", AppConfigStore.KEY_DND_SHIELD, true, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Mute Incoming Calls", "Silence call ringtones while a game session is active", AppConfigStore.KEY_MUTE_CALLS, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
         item { ToggleCard("Footsteps Audio Equalizer", "Apply Android AudioEffect EQ curve tuned for 2.5kHz–4kHz clarity", AppConfigStore.KEY_FOOTSTEPS_EQ, false, cardColor, borderColor, accentColor, textPrimary, textSecondary, fontFamily) }
@@ -1097,7 +1117,8 @@ private fun SectionLabel(text: String, accentColor: Color, fontFamily: FontFamil
 private fun ToggleCard(
     title: String, subtitle: String, prefKey: String, defaultVal: Boolean,
     cardColor: Color, borderColor: Color, accentColor: Color,
-    textPrimary: Color, textSecondary: Color, fontFamily: FontFamily
+    textPrimary: Color, textSecondary: Color, fontFamily: FontFamily,
+    onToggle: ((Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var checked by remember { mutableStateOf(AppConfigStore.getBoolean(context, prefKey, defaultVal)) }
@@ -1112,6 +1133,7 @@ private fun ToggleCard(
                 if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
                 checked = !checked
                 AppConfigStore.setBoolean(context, prefKey, checked)
+                onToggle?.invoke(checked)
             }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1127,6 +1149,7 @@ private fun ToggleCard(
                 if (AppConfigStore.isHapticsEnabled(context)) HapticEngine.getInstance(context).click()
                 checked = newVal
                 AppConfigStore.setBoolean(context, prefKey, newVal)
+                onToggle?.invoke(newVal)
             },
             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = accentColor)
         )

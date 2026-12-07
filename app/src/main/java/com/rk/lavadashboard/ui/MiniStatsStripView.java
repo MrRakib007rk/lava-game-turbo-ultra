@@ -55,6 +55,7 @@ public class MiniStatsStripView extends LinearLayout {
         tempView = createSegmentView(context, "--\u00B0C");
         div3 = createDividerView(context);
         ramView = createSegmentView(context, "--");
+        UiMotionHelper.applyTabularNumbers(fpsView, cpuView, tempView, ramView);
 
         addView(fpsView);
         addView(div1);
@@ -79,6 +80,7 @@ public class MiniStatsStripView extends LinearLayout {
 
     public void setLocked(boolean locked) {
         this.locked = locked;
+        setAlpha(locked ? 0.78f : 1.0f);
         if (layoutParams == null) return;
         if (locked) {
             layoutParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -148,11 +150,14 @@ public class MiniStatsStripView extends LinearLayout {
                 ? ThemeManager.getDynamicThemeAccent(ctx, rgbHue)
                 : ThemeManager.getAccentColor(ctx);
 
-        GradientDrawable bg = new GradientDrawable();
+        android.graphics.drawable.Drawable glass = UiMotionHelper.buildGlassCardDrawable(ctx, 14f, 1f);
+        GradientDrawable bg = (glass instanceof android.graphics.drawable.LayerDrawable)
+                ? (GradientDrawable) ((android.graphics.drawable.LayerDrawable) glass).getDrawable(0)
+                : (GradientDrawable) glass;
         bg.setCornerRadius(dp(14));
         bg.setColor(pillBg);
         bg.setStroke(dp(1), accent);
-        setBackground(bg);
+        setBackground(glass);
 
         int divColor = ThemeManager.getTextSecondary(ctx);
         int subtleDiv = Color.argb(120, Color.red(divColor), Color.green(divColor), Color.blue(divColor));

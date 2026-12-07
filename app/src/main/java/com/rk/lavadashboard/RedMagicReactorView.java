@@ -35,6 +35,7 @@ import androidx.dynamicanimation.animation.SpringForce;
 import com.rk.lavadashboard.haptics.HapticEngine;
 import com.rk.lavadashboard.ui.AppConfigStore;
 import com.rk.lavadashboard.ui.ThemeManager;
+import com.rk.lavadashboard.ui.UiMotionHelper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -167,11 +168,14 @@ public class RedMagicReactorView extends FrameLayout {
         coreStatusBadge.setTypeface(ThemeManager.getTypeface(context, Typeface.BOLD));
         coreStatusBadge.setTextColor(accent);
         coreStatusBadge.setPadding(dp(10), dp(3), dp(10), dp(3));
-        GradientDrawable badgeBg = new GradientDrawable();
+        android.graphics.drawable.Drawable badgeGlass = UiMotionHelper.buildGlassCardDrawable(context, 12f, 1f);
+        GradientDrawable badgeBg = (badgeGlass instanceof android.graphics.drawable.LayerDrawable)
+                ? (GradientDrawable) ((android.graphics.drawable.LayerDrawable) badgeGlass).getDrawable(0)
+                : (GradientDrawable) badgeGlass;
         badgeBg.setColor(ThemeManager.getSurfaceColor(context));
         badgeBg.setCornerRadius(dp(12));
         badgeBg.setStroke(dp(1), accent);
-        coreStatusBadge.setBackground(badgeBg);
+        coreStatusBadge.setBackground(badgeGlass);
         FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         badgeLp.bottomMargin = dp(4);
@@ -226,11 +230,12 @@ public class RedMagicReactorView extends FrameLayout {
         launchBg.setCornerRadius(dp(12));
         btnLaunch.setBackground(launchBg);
         btnLaunch.setElevation(dp(4));
+        UiMotionHelper.attachPressSpring(btnLaunch);
         btnLaunch.setOnClickListener(v -> {
+            UiMotionHelper.hapticConfirm(v);
             if (AppConfigStore.isHapticsEnabled(getContext())) {
                 HapticEngine.getInstance(getContext()).heavyClick();
             }
-            animateButtonPress(v);
             RedMagicGameModel current = getSelectedGame();
             if (current != null && listener != null) {
                 listener.onGameLaunch(current);
@@ -246,11 +251,8 @@ public class RedMagicReactorView extends FrameLayout {
         btnQuickSettings.setGravity(Gravity.CENTER);
         btnQuickSettings.setPadding(dp(10), 0, dp(10), 0);
 
-        GradientDrawable qsBg = new GradientDrawable();
-        qsBg.setColor(cardBg);
-        qsBg.setCornerRadius(dp(12));
-        qsBg.setStroke(dp(1.2f), borderColor);
-        btnQuickSettings.setBackground(qsBg);
+        android.graphics.drawable.Drawable qsGlass = UiMotionHelper.buildGlassCardDrawable(context, 12f, 1.2f);
+        btnQuickSettings.setBackground(qsGlass);
 
         ReactorSettingGearIcon gearIcon = new ReactorSettingGearIcon(context);
         LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(dp(16), dp(16));
@@ -267,11 +269,12 @@ public class RedMagicReactorView extends FrameLayout {
         qsText.setEllipsize(TextUtils.TruncateAt.END);
         btnQuickSettings.addView(qsText);
 
+        UiMotionHelper.attachPressSpring(btnQuickSettings);
         btnQuickSettings.setOnClickListener(v -> {
+            UiMotionHelper.hapticTick(v);
             if (AppConfigStore.isHapticsEnabled(getContext())) {
                 HapticEngine.getInstance(getContext()).click();
             }
-            animateButtonPress(v);
             RedMagicGameModel current = getSelectedGame();
             if (current != null && listener != null) {
                 listener.onGameConfigure(current);
@@ -493,6 +496,7 @@ public class RedMagicReactorView extends FrameLayout {
 
     private void selectGameIndex(int newIndex, boolean animateCoreLock) {
         selectedIndex = newIndex;
+        UiMotionHelper.hapticTick(this);
         if (AppConfigStore.isHapticsEnabled(getContext())) {
             HapticEngine.getInstance(getContext()).tick();
         }
@@ -511,11 +515,14 @@ public class RedMagicReactorView extends FrameLayout {
         for (int i = 0; i < cardViews.size() && i < games.size(); i++) {
             boolean sel = (i == selectedIndex);
             View card = cardViews.get(i);
-            GradientDrawable bg = new GradientDrawable();
+            android.graphics.drawable.Drawable glass = UiMotionHelper.buildGlassCardDrawable(ctx, 14f, sel ? 1.8f : 1f);
+            GradientDrawable bg = (glass instanceof android.graphics.drawable.LayerDrawable)
+                    ? (GradientDrawable) ((android.graphics.drawable.LayerDrawable) glass).getDrawable(0)
+                    : (GradientDrawable) glass;
             bg.setCornerRadius(dp(14));
             bg.setColor(cardBg);
             bg.setStroke(dp(sel ? 1.8f : 1f), sel ? accent : border);
-            card.setBackground(bg);
+            card.setBackground(glass);
             card.setElevation(dp(sel ? 6 : 2));
 
             if (card instanceof LinearLayout) {

@@ -173,11 +173,21 @@ public class TacticalBladeOverlayView extends FrameLayout {
                 ? ThemeManager.getDynamicThemeAccent(ctx, rgbHue)
                 : ThemeManager.getAccentColor(ctx);
         float r = dp(18);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(glassBg);
-        bg.setCornerRadii(new float[]{r, r, 0f, 0f, 0f, 0f, r, r});
-        bg.setStroke(dp(1.5f), accent);
-        bladePanel.setBackground(bg);
+        float[] bladeRadii = new float[]{r, r, 0f, 0f, 0f, 0f, r, r};
+        android.graphics.drawable.Drawable glass = UiMotionHelper.buildGlassCardDrawable(ctx, 18f, 1.5f);
+        GradientDrawable base = (glass instanceof android.graphics.drawable.LayerDrawable)
+                ? (GradientDrawable) ((android.graphics.drawable.LayerDrawable) glass).getDrawable(0)
+                : (GradientDrawable) glass;
+        base.setColor(glassBg);
+        base.setCornerRadii(bladeRadii);
+        base.setStroke(dp(1.5f), accent);
+        if (glass instanceof android.graphics.drawable.LayerDrawable) {
+            android.graphics.drawable.Drawable topSheen = ((android.graphics.drawable.LayerDrawable) glass).getDrawable(1);
+            if (topSheen instanceof GradientDrawable) {
+                ((GradientDrawable) topSheen).setCornerRadii(bladeRadii);
+            }
+        }
+        bladePanel.setBackground(glass);
     }
 
     private LinearLayout buildHeaderRow(Context ctx) {
@@ -203,6 +213,7 @@ public class TacticalBladeOverlayView extends FrameLayout {
         btnPerfMode.setGravity(Gravity.CENTER);
         stylePill(btnPerfMode, ctx, true);
         btnPerfMode.setOnClickListener(v -> {
+            UiMotionHelper.hapticToggle(v);
             if (listener != null) listener.onCyclePerformanceMode();
         });
         LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
@@ -234,6 +245,9 @@ public class TacticalBladeOverlayView extends FrameLayout {
         cardRamValue = createCardValueText(ctx);
         cardTempValue = createCardValueText(ctx);
         cardTempSub = createCardSubText(ctx);
+        UiMotionHelper.applyTabularNumbers(
+                cardFpsValue, cardFpsSub, cardCpuValue, cardCpuSub,
+                cardRamValue, cardTempValue, cardTempSub);
 
         row.addView(wrapTelemetryCard(ctx, "FPS", cardFpsValue, cardFpsSub), cardLp(0));
         row.addView(wrapTelemetryCard(ctx, "CPU", cardCpuValue, cardCpuSub), cardLp(dp(5)));
@@ -465,6 +479,7 @@ public class TacticalBladeOverlayView extends FrameLayout {
         tv.setEllipsize(TextUtils.TruncateAt.END);
         styleTile(tv, false);
         tv.setOnClickListener(v -> {
+            UiMotionHelper.hapticToggle(v);
             if (onClick != null) onClick.run();
         });
         return tv;
@@ -510,6 +525,7 @@ public class TacticalBladeOverlayView extends FrameLayout {
         tv.setEllipsize(TextUtils.TruncateAt.END);
         stylePill(tv, ctx, false);
         tv.setOnClickListener(v -> {
+            UiMotionHelper.hapticToggle(v);
             if (onClick != null) onClick.run();
         });
         return tv;
@@ -735,12 +751,7 @@ public class TacticalBladeOverlayView extends FrameLayout {
     public void animateOpen() {
         scrimView.setAlpha(0f);
         scrimView.animate().alpha(1f).setDuration(180L).start();
-        bladePanel.setTranslationX(bladeWidthPx);
-        bladePanel.animate()
-                .translationX(0f)
-                .setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
+        UiMotionHelper.animateSlideInFromRight(bladePanel, 56f);
     }
 
     private void triggerClose() {

@@ -1,6 +1,8 @@
 package com.rk.lavadashboard;
 
 import android.Manifest;
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
@@ -49,7 +51,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
     private static final int REQ_NOTIF = 101;
     private static final String PREFS = "lava_hud_prefs";
     private static final String KEY_AUTO_GAMES = "auto_launch_games";
@@ -72,6 +74,12 @@ public class MainActivity extends Activity {
     private TextView badgeNotif;
     private TextView badgeBattery;
     private TextView badgeService;
+    private View serviceStatusDot;
+    private LinearLayout headerStatusPill;
+    private View headerStatusDot;
+    private TextView headerStatusText;
+    private android.animation.ObjectAnimator headerStatusPulseAnim;
+    private android.animation.ObjectAnimator serviceStatusPulseAnim;
     private TextView badgeGpuDaemon;
     private TextView badgeCrosshair;
     private TextView badgePerfMode;
@@ -136,10 +144,26 @@ public class MainActivity extends Activity {
     private int lastAppliedFont = -1;
     private int lastAppliedReactorCards = -1;
     private android.app.Dialog diagnosticsConsentDialog = null;
+    private android.app.Dialog exitDialog = null;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (!isLobbyModeActive) {
+                    if (redMagicBottomBar != null) {
+                        redMagicBottomBar.selectTab(true);
+                    }
+                    if (!isLobbyModeActive) {
+                        setGameSpaceMode(true);
+                    }
+                    return;
+                }
+                showExitConfirmDialog();
+            }
+        });
         ThemeManager.applySystemBars(this);
         lastAppliedTheme = ThemeManager.getActiveTheme(this);
         lastAppliedFont = ThemeManager.getFontMode(this);
@@ -610,6 +634,7 @@ public class MainActivity extends Activity {
         badgeNotif = createStatusRow(permCard, "2. Foreground Notification (Android 13+)");
         badgeBattery = createStatusRow(permCard, "3. Unrestricted Battery Mode");
         badgeService = createStatusRow(permCard, "4. Overlay Engine Status");
+        serviceStatusDot = attachStatusDotToBadge(badgeService);
         badgeGpuDaemon = createStatusRow(permCard, "5. FPS collector");
         badgeNotifAccessPerm = createStatusRow(permCard, "6. Notification Shield Access (Game DND)");
 
@@ -678,6 +703,7 @@ public class MainActivity extends Activity {
         hudCard.addView(createSectionHeader("GAMING HUD CONTROLS", Cyber3DIconView.TYPE_DISPLAY_REFRESH, 0xFF00E676, 0xFF00E5FF));
 
         btnToggleService = createStyledButton("START GAME TURBO OVERLAY", 0xFF00C853, 0xFFFFFFFF);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnToggleService);
         btnToggleService.setOnClickListener(v -> {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Please grant Floating Overlay Permission first!", Toast.LENGTH_LONG).show();
@@ -690,6 +716,7 @@ public class MainActivity extends Activity {
                 stopService(new Intent(this, OverlayService.class));
             } else {
                 if (!requireProOrTrial("30-day Pro trial expired -- unlock Pro to use HUD")) return;
+                com.rk.lavadashboard.ui.UiMotionHelper.hapticConfirm(v);
                 requestNotificationPermissionSilently();
                 Intent service = new Intent(this, OverlayService.class);
                 service.setAction(OverlayService.ACTION_START);
@@ -700,6 +727,7 @@ public class MainActivity extends Activity {
         hudCard.addView(btnToggleService, buttonLayoutParams());
 
         btnTouchLock = createStyledButton("Toggle Ghost Touch-Through Mode (Pass Clicks to Game)", 0xFF172338, 0xFFE040FB);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnTouchLock);
         btnTouchLock.setOnClickListener(v -> {
             if (!OverlayService.isRunning) {
                 Toast.makeText(this, "Start the overlay first!", Toast.LENGTH_SHORT).show();
@@ -711,6 +739,7 @@ public class MainActivity extends Activity {
         hudCard.addView(btnTouchLock, buttonLayoutParams());
 
         Button configure = createStyledButton("Customize compact HUD", 0, Color.WHITE);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(configure);
         configure.setOnClickListener(v -> {
             SharedPreferences settings = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE);
             String[] options = {"Display refresh rate", "Battery temperature", "Battery level", "RAM usage", "CPU temperature", "GPU temperature"};
@@ -1227,6 +1256,43 @@ public class MainActivity extends Activity {
         hzLp.setMargins(dp(8), 0, 0, 0);
         header.addView(hzBadge, hzLp);
 
+        headerStatusPill = new LinearLayout(this);
+        headerStatusPill.setOrientation(LinearLayout.HORIZONTAL);
+        headerStatusPill.setGravity(Gravity.CENTER_VERTICAL);
+        headerStatusPill.setPadding(dp(8), dp(4), dp(8), dp(4));
+        headerStatusPill.setBackground(com.rk.lavadashboard.ui.UiMotionHelper.buildGlassCardDrawable(this, 9f, 1f));
+
+        headerStatusDot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(textSecondary);
+        headerStatusDot.setBackground(dotBg);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        dotLp.rightMargin = dp(5);
+        headerStatusPill.addView(headerStatusDot, dotLp);
+
+        headerStatusText = new TextView(this);
+        headerStatusText.setText("STANDBY");
+        headerStatusText.setTextColor(textSecondary);
+        headerStatusText.setTextSize(9.5f);
+        headerStatusText.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        headerStatusText.setSingleLine(true);
+        headerStatusPill.addView(headerStatusText);
+
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(headerStatusPill);
+        headerStatusPill.setOnClickListener(v -> {
+            com.rk.lavadashboard.ui.UiMotionHelper.hapticTick(v);
+            if (redMagicBottomBar != null) {
+                redMagicBottomBar.selectTab(false);
+            } else {
+                setGameSpaceMode(false);
+            }
+        });
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusLp.setMargins(dp(6), 0, 0, 0);
+        header.addView(headerStatusPill, statusLp);
+
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1.0f));
 
@@ -1265,11 +1331,13 @@ public class MainActivity extends Activity {
         tvBattery.setTextColor(textPrimary);
         tvBattery.setTextSize(10f);
         tvBattery.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        com.rk.lavadashboard.ui.UiMotionHelper.applyTabularNumbers(tvBattery);
         batPill.addView(tvBattery);
 
         LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(30));
         batLp.rightMargin = dp(6);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(batPill);
         batPill.setOnClickListener(v -> {
             if (AppConfigStore.isHapticsEnabled(this)) {
                 com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
@@ -1281,6 +1349,7 @@ public class MainActivity extends Activity {
 
         // View Mode Switch Button ([::] Reactor <-> 3D Carousel)
         TextView btnGridSwitch = buildHeaderActionPill("[::]", accent, cardBg, border);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnGridSwitch);
         btnGridSwitch.setOnClickListener(v -> {
             if (AppConfigStore.isHapticsEnabled(this)) {
                 com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
@@ -1294,6 +1363,7 @@ public class MainActivity extends Activity {
         // Plugin Library Button (RedMagic Two-Pane Customization Hub)
         TextView btnPlugins = buildHeaderActionPill("◈ PLUGINS", textPrimary, cardBg, border);
         btnPlugins.setPadding(dp(10), 0, dp(10), 0);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnPlugins);
         btnPlugins.setOnClickListener(v -> {
             if (AppConfigStore.isHapticsEnabled(this)) {
                 com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
@@ -1309,6 +1379,7 @@ public class MainActivity extends Activity {
         Cyber3DIconView iconTheme = new Cyber3DIconView(this, Cyber3DIconView.TYPE_THEME, accent, secondary);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(dp(30), dp(30));
         thLp.rightMargin = dp(6);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(iconTheme);
         iconTheme.setOnClickListener(v -> {
             if (AppConfigStore.isHapticsEnabled(this)) {
                 com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
@@ -1320,6 +1391,7 @@ public class MainActivity extends Activity {
         // Dedicated Settings Gear Button
         TextView btnSettings = buildHeaderActionPill("⚙", accent, cardBg, accent);
         btnSettings.setTextSize(14f);
+        com.rk.lavadashboard.ui.UiMotionHelper.attachPressSpring(btnSettings);
         btnSettings.setOnClickListener(v -> {
             if (AppConfigStore.isHapticsEnabled(this)) {
                 com.rk.lavadashboard.haptics.HapticEngine.getInstance(this).click();
@@ -1398,6 +1470,7 @@ public class MainActivity extends Activity {
         redMagicBottomBar.setOnActionListener(new RedMagicBottomBar.OnBottomBarActionListener() {
             @Override
             public void onTabSelected(boolean isGameLobby) {
+                com.rk.lavadashboard.ui.UiMotionHelper.hapticTick(redMagicBottomBar);
                 setGameSpaceMode(isGameLobby);
             }
 
@@ -1794,6 +1867,7 @@ public class MainActivity extends Activity {
     };
 
     @Override protected void onPause() {
+        stopStatusDotPulses();
         if (redMagicReactorView != null) redMagicReactorView.pauseAnimations();
         if (redMagicCarouselView != null) redMagicCarouselView.pauseAnimations();
         statusHandler.removeCallbacks(refreshCollector);
@@ -1841,8 +1915,166 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showExitConfirmDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        if (exitDialog != null && exitDialog.isShowing()) return;
+
+        final boolean hudRunning = OverlayService.isRunning;
+        int surface = ThemeManager.getSurfaceColor(this);
+        int cardBg = ThemeManager.getCardBackgroundColor(this);
+        int border = ThemeManager.getCardBorderColor(this);
+        int textPri = ThemeManager.getTextPrimary(this);
+        int textSec = ThemeManager.getTextSecondary(this);
+        int accent = ThemeManager.getAccentColor(this);
+        int onAccent = ThemeManager.getOnAccentTextColor(this);
+
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(18), dp(20), dp(18));
+
+        GradientDrawable cardBgDrawable = new GradientDrawable();
+        cardBgDrawable.setColor(cardBg);
+        cardBgDrawable.setCornerRadius(dp(16));
+        cardBgDrawable.setStroke(dp(1.5f), accent);
+        card.setBackground(cardBgDrawable);
+
+        TextView titleTv = new TextView(this);
+        titleTv.setText("EXIT GAME TURBO ULTRA?");
+        titleTv.setTextColor(textPri);
+        titleTv.setTextSize(15.5f);
+        titleTv.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        titleTv.setLetterSpacing(0.04f);
+        card.addView(titleTv);
+
+        TextView msgTv = new TextView(this);
+        msgTv.setText(hudRunning
+                ? "Closing will stop the active HUD overlay and background monitoring service."
+                : "Do you want to close Game Turbo Ultra?");
+        msgTv.setTextColor(textSec);
+        msgTv.setTextSize(13f);
+        msgTv.setTypeface(ThemeManager.getTypeface(this, Typeface.NORMAL));
+        msgTv.setPadding(0, dp(10), 0, dp(18));
+        card.addView(msgTv);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView btnCancel = buildExitDialogAction("CANCEL", surface, border, textPri);
+        btnCancel.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cancelLp.setMargins(0, 0, dp(8), 0);
+        btnRow.addView(btnCancel, cancelLp);
+
+        final TextView btnKeepHud;
+        final GradientDrawable keepHudDrawable;
+        if (hudRunning) {
+            btnKeepHud = buildExitDialogAction("KEEP HUD", surface, accent, accent);
+            keepHudDrawable = (GradientDrawable) btnKeepHud.getBackground();
+            btnKeepHud.setOnClickListener(v -> {
+                dialog.dismiss();
+                moveTaskToBack(true);
+            });
+            LinearLayout.LayoutParams keepLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            keepLp.setMargins(0, 0, dp(8), 0);
+            btnRow.addView(btnKeepHud, keepLp);
+        } else {
+            btnKeepHud = null;
+            keepHudDrawable = null;
+        }
+
+        TextView btnClose = buildExitDialogAction("CLOSE APP", accent, accent, onAccent);
+        final GradientDrawable closeDrawable = (GradientDrawable) btnClose.getBackground();
+        btnClose.setOnClickListener(v -> {
+            dialog.dismiss();
+            stopService(new Intent(MainActivity.this, OverlayService.class));
+            GameTurboTileService.requestTileSync(MainActivity.this);
+            finishAndRemoveTask();
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        btnRow.addView(btnClose, closeLp);
+
+        card.addView(btnRow);
+
+        android.widget.ScrollView scroller = new android.widget.ScrollView(this);
+        scroller.setFillViewport(true);
+        scroller.addView(card, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dialog.setContentView(scroller);
+
+        final android.animation.ValueAnimator rgbAnimator = ThemeManager.isRgbTheme(this)
+                ? ThemeManager.createRgbHueAnimator(this, anim -> {
+                    float hue = (float) anim.getAnimatedValue();
+                    int dynAccent = ThemeManager.getRgbSpectrumColor(hue);
+                    cardBgDrawable.setStroke(dp(1.5f), dynAccent);
+                    closeDrawable.setColor(dynAccent);
+                    closeDrawable.setStroke(dp(1), dynAccent);
+                    if (keepHudDrawable != null && btnKeepHud != null) {
+                        keepHudDrawable.setStroke(dp(1), dynAccent);
+                        btnKeepHud.setTextColor(dynAccent);
+                    }
+                })
+                : null;
+        if (rgbAnimator != null) {
+            rgbAnimator.start();
+        }
+
+        dialog.setOnDismissListener(d -> {
+            if (rgbAnimator != null) {
+                rgbAnimator.cancel();
+            }
+            if (exitDialog == d) {
+                exitDialog = null;
+            }
+        });
+
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int dialogW = Math.min(screenW - dp(32), Math.max(dp(280), Math.min(dp(460), (int) (screenW * 0.62f))));
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        exitDialog = dialog;
+        dialog.show();
+    }
+
+    private TextView buildExitDialogAction(String label, int fillColor, int strokeColor, int textColor) {
+        TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setTextColor(textColor);
+        btn.setTextSize(11.5f);
+        btn.setTypeface(ThemeManager.getTypeface(this, Typeface.BOLD));
+        btn.setGravity(Gravity.CENTER);
+        btn.setSingleLine(true);
+        btn.setMinHeight(dp(40));
+        btn.setPadding(dp(10), dp(9), dp(10), dp(9));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fillColor);
+        bg.setCornerRadius(dp(10));
+        bg.setStroke(dp(1), strokeColor);
+        btn.setBackground(bg);
+        return btn;
+    }
+
     @Override
     protected void onDestroy() {
+        stopStatusDotPulses();
+        if (exitDialog != null) {
+            try {
+                exitDialog.dismiss();
+            } catch (Throwable ignored) {}
+            exitDialog = null;
+        }
         if (diagnosticsConsentDialog != null) {
             try {
                 diagnosticsConsentDialog.dismiss();
@@ -1904,6 +2136,7 @@ public class MainActivity extends Activity {
         }
 
         boolean elevated = com.rk.lavadashboard.telemetry.privilege.PrivilegeManager.getInstance(this).isElevated();
+        updateLiveStatusDots(running, elevated);
         String shizukuSuffix = elevated ? "" : " (NEEDS SHIZUKU)";
 
         // Gaming DPI Badge & Button
@@ -2340,12 +2573,76 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(ThemeManager.getCardBackgroundColor(this));
-        gd.setCornerRadius(dp(16));
-        gd.setStroke(strokeWidth > 0 ? strokeWidth : dp(1.2f), ThemeManager.getCardBorderColor(this));
-        card.setBackground(gd);
+        float strokeDp = strokeWidth > 0 ? Math.max(1f, strokeWidth / getResources().getDisplayMetrics().density) : 1.2f;
+        card.setBackground(com.rk.lavadashboard.ui.UiMotionHelper.buildGlassCardDrawable(this, 16f, strokeDp));
         return card;
+    }
+
+    private View attachStatusDotToBadge(TextView badge) {
+        if (badge == null || !(badge.getParent() instanceof LinearLayout)) return null;
+        LinearLayout row = (LinearLayout) badge.getParent();
+        int idx = row.indexOfChild(badge);
+        if (idx < 0) return null;
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(ThemeManager.getTextSecondary(this));
+        dot.setBackground(dotBg);
+        dot.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        lp.gravity = Gravity.CENTER_VERTICAL;
+        lp.setMargins(dp(8), 0, 0, 0);
+        row.addView(dot, idx, lp);
+        return dot;
+    }
+
+    private void stopStatusDotPulses() {
+        if (headerStatusPulseAnim != null) {
+            headerStatusPulseAnim.cancel();
+            headerStatusPulseAnim = null;
+        }
+        if (headerStatusDot != null) {
+            headerStatusDot.setAlpha(1f);
+        }
+        if (serviceStatusPulseAnim != null) {
+            serviceStatusPulseAnim.cancel();
+            serviceStatusPulseAnim = null;
+        }
+        if (serviceStatusDot != null) {
+            serviceStatusDot.setAlpha(1f);
+        }
+    }
+
+    private void updateLiveStatusDots(boolean hudRunning, boolean shizukuElevated) {
+        stopStatusDotPulses();
+        int accent = ThemeManager.getAccentColor(this);
+        int secondary = ThemeManager.getAccentSecondary(this);
+        int textSec = ThemeManager.getTextSecondary(this);
+
+        if (headerStatusDot != null && headerStatusText != null) {
+            boolean active = hudRunning || shizukuElevated;
+            int dotColor = hudRunning ? accent : (shizukuElevated ? secondary : textSec);
+            if (headerStatusDot.getBackground() instanceof GradientDrawable) {
+                ((GradientDrawable) headerStatusDot.getBackground()).setColor(dotColor);
+            }
+            headerStatusText.setText(hudRunning ? "HUD LIVE" : (shizukuElevated ? "SHIZUKU" : "STANDBY"));
+            headerStatusText.setTextColor(active ? ThemeManager.getTextPrimary(this) : textSec);
+            if (active) {
+                headerStatusPulseAnim = com.rk.lavadashboard.ui.UiMotionHelper.startBreathingPulse(headerStatusDot);
+            }
+        }
+
+        if (serviceStatusDot != null) {
+            if (hudRunning) {
+                if (serviceStatusDot.getBackground() instanceof GradientDrawable) {
+                    ((GradientDrawable) serviceStatusDot.getBackground()).setColor(accent);
+                }
+                serviceStatusDot.setVisibility(View.VISIBLE);
+                serviceStatusPulseAnim = com.rk.lavadashboard.ui.UiMotionHelper.startBreathingPulse(serviceStatusDot);
+            } else {
+                serviceStatusDot.setVisibility(View.GONE);
+            }
+        }
     }
 
     private View createSectionHeader(String title, int iconType, int primaryColor, int secondaryColor) {

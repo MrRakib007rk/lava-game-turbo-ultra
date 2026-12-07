@@ -192,7 +192,7 @@ public class GameTurboLaunchOverlay extends View {
                 } else if (!packageName.isEmpty()) {
                     PerformanceGovernor.launchGameWithTurbo(activity, packageName);
                 }
-                animate().alpha(0f).setDuration(220).setListener(new AnimatorListenerAdapter() {
+                animate().alpha(0f).setDuration(180L).setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator anim) {
                         if (parent != null) {
@@ -296,6 +296,7 @@ public class GameTurboLaunchOverlay extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        animate().cancel();
         if (masterAnim != null) {
             masterAnim.cancel();
             masterAnim = null;

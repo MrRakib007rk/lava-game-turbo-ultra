@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -340,7 +341,8 @@ private fun HardwarePowerTelemetryPane(
                     color = theme.textPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = theme.fontFamily
+                    fontFamily = theme.fontFamily,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
 
@@ -359,6 +361,7 @@ private fun HardwarePowerTelemetryPane(
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = theme.fontFamily,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -367,6 +370,7 @@ private fun HardwarePowerTelemetryPane(
                     color = theme.textSecondary,
                     fontSize = 12.sp,
                     fontFamily = theme.fontFamily,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -375,6 +379,7 @@ private fun HardwarePowerTelemetryPane(
                     color = theme.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = theme.fontFamily,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -463,6 +468,7 @@ private fun GridMetricCard(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = theme.fontFamily,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -472,6 +478,7 @@ private fun GridMetricCard(
                 color = theme.textSecondary,
                 fontSize = 9.5.sp,
                 fontFamily = theme.fontFamily,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -661,7 +668,8 @@ private fun AppUsageRow(
                         color = theme.accent,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = theme.fontFamily
+                        fontFamily = theme.fontFamily,
+                        style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
 
