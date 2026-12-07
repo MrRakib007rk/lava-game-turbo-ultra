@@ -944,6 +944,22 @@ private fun AboutPane(
                 )
             }
         }
+
+        item { SectionLabel("SUPPORT & FEEDBACK", accentColor, fontFamily) }
+        item {
+            LegalLinkRow(
+                title = "REPORT A BUG",
+                subtitle = "Pre-fills device, Android version, and app edition on GitHub Issues",
+                cardColor = cardColor,
+                borderColor = borderColor,
+                accentColor = accentColor,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                fontFamily = fontFamily,
+                actionLabel = "OPEN ->",
+                onClick = { openBugReportIssue(context) }
+            )
+        }
     }
 
     activeLegalDoc?.let { doc ->
@@ -1083,6 +1099,7 @@ private fun LegalLinkRow(
     textPrimary: Color,
     textSecondary: Color,
     fontFamily: FontFamily,
+    actionLabel: String = "VIEW ->",
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1104,7 +1121,42 @@ private fun LegalLinkRow(
             Text(subtitle, color = textSecondary, fontSize = 10.5.sp, fontFamily = fontFamily)
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text("VIEW ->", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+        Text(actionLabel, color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
+    }
+}
+
+private fun openBugReportIssue(context: Context) {
+    val edition = if (BuildConfig.ENABLE_SHIZUKU_TOOLS) "githubFull" else "playStore"
+    val shizukuStatus = if (!BuildConfig.ENABLE_SHIZUKU_TOOLS) {
+        "N/A (Play Store Edition)"
+    } else {
+        try {
+            if (PrivilegeManager.getInstance(context).isElevated()) "Active" else "Offline"
+        } catch (_: Throwable) {
+            "Unknown"
+        }
+    }
+    val deviceInfo = DevicePlatformHelper.resolveDeviceAndSocLabel()
+    val body = buildString {
+        appendLine("### Device & App Info")
+        appendLine("- App: Game Turbo Ultra v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) [$edition]")
+        appendLine("- Device / SoC: $deviceInfo")
+        appendLine("- Android: ${Build.VERSION.RELEASE} (API${Build.VERSION.SDK_INT})")
+        appendLine("- Shizuku: $shizukuStatus")
+        appendLine()
+        appendLine("### Issue Description")
+        appendLine("Describe what happened and how to reproduce it:")
+        appendLine()
+    }
+    val uri = android.net.Uri.parse("https://github.com/MrRakib007rk/lava-game-turbo-ultra/issues/new")
+        .buildUpon()
+        .appendQueryParameter("title", "[Bug] ")
+        .appendQueryParameter("body", body)
+        .build()
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Throwable) {
+        Toast.makeText(context, "No browser app found to open GitHub Issues", Toast.LENGTH_SHORT).show()
     }
 }
 
